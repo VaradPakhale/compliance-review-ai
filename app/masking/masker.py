@@ -9,8 +9,11 @@ from app.masking.detector import (
     Span,
     clean_known_names,
     detect,
+    find_value,
+    merge_overlaps,
     name_words,
     surname,
+    value_key,
 )
 
 TOKEN_PREFIX = {
@@ -42,17 +45,22 @@ class MaskedSpan:
 
 
 @dataclass(frozen=True)
+class SavedValue:
+    """One way a value was written. "Daniel Hayes" and "Hayes" can share a token."""
+
+    type: str
+    value: str = field(repr=False)
+    token: str
+
+
+@dataclass(frozen=True)
 class MaskResult:
     masked_text: str
     mapping: dict[str, str] = field(repr=False)  # token -> raw value
     spans: list[MaskedSpan]
-
-
-def value_key(kind: str, value: str) -> str:
-    """Return the same key for the same value written in different ways."""
-    if kind in ("SSN", "ACCOUNT", "PHONE", "CARD"):
-        return re.sub(r"[^a-z0-9]", "", value.lower())  # ignore dashes, spaces and "#"
-    return " ".join(value.lower().replace("’", "'").split())
+    values: list[SavedValue]  # every written form, for later sections and the guard
+    reserved: list[str]  # token-like text that was already in the document
+    known_names: list[str] = field(repr=False)
 
 
 def could_be_same_person(a: str, b: str) -> bool:
@@ -78,13 +86,10 @@ def could_be_same_person(a: str, b: str) -> bool:
     return (first_a, last_a, ending_a) == (first_b, last_b, ending_b) and middles_fit
 
 
-def find_full_names(
-    text: str, spans: list[Span], known_names: list[str]
-) -> dict[str, tuple[str, str]]:
+def find_full_names(all_names: list[str]) -> dict[str, tuple[str, str]]:
     """Return {name key: (client key, name to store)} for names of two or more words."""
-    written = [text[s.start : s.end] for s in spans if s.type == "PERSON"]
     names: dict[str, str] = {}
-    for value in written + known_names:
+    for value in all_names:
         # surname() differs from the whole name only if there is a first name too.
         if surname(value) != " ".join(name_words(value)):
             names.setdefault(value_key("PERSON", value), value)
@@ -137,19 +142,63 @@ def cut_out(text: str, span: Span, holes: list[Span]) -> list[Span]:
     ]
 
 
-def mask_text(text: str, known_names: Iterable[str] = ()) -> MaskResult:
-    """Mask all PII. known_names are client names the officer entered at upload."""
-    known_names = clean_known_names(known_names)
-    # Text that already looks like a token is not ours. Leave it alone and never
-    # hand out the same token, so unmasking cannot confuse the two.
-    literal_tokens = [Span(*m.span(), "LITERAL") for m in TOKEN.finditer(text)]
-    reserved = {text[t.start : t.end] for t in literal_tokens}
-    detected = [part for s in detect(text, known_names) for part in cut_out(text, s, literal_tokens)]
-    full_names = find_full_names(text, detected, known_names)
+def next_token(prefix: str, taken: set[str]) -> str:
+    number = 1
+    while f"[{prefix}_{number}]" in taken:
+        number += 1
+    return f"[{prefix}_{number}]"
 
-    tokens: dict[tuple[str, str], str] = {}  # (type, key) -> token
-    counts: dict[str, int] = {}
-    mapping: dict[str, str] = {}
+
+def find_every_use(
+    text: str, known_names: list[str], saved: list[SavedValue], holes: list[Span]
+) -> list[Span]:
+    """Detect PII, then find every other use of each value, even inside a company name.
+
+    detect() alone may mask "$500" in one sentence and leave it visible in another.
+    Then the gateway's final guard would block the whole document.
+    """
+    spans = detect(text, known_names)
+    values = {(v.type, v.value) for v in saved}
+    while True:
+        spans = [
+            part
+            for s in merge_overlaps(spans + [f for v in values for f in find_value(text, *v)])
+            for part in cut_out(text, s, holes)
+        ]
+        # Merging can create a longer value, so repeat until nothing new appears.
+        found = {(s.type, text[s.start : s.end]) for s in spans}
+        if found <= values:
+            return spans
+        values |= found
+
+
+def mask_text(
+    text: str, known_names: Iterable[str] = (), earlier: MaskResult | None = None
+) -> MaskResult:
+    """Mask all PII. known_names are client names the officer entered at upload.
+
+    For a later section of the same document, pass the document's saved result as
+    `earlier`. Values seen before keep their token. The returned mapping, values and
+    reserved tokens then cover the whole document, but text and spans only this section.
+    """
+    known_names = clean_known_names(known_names) + (earlier.known_names if earlier else [])
+    mapping = dict(earlier.mapping) if earlier else {}
+    values = list(earlier.values) if earlier else []
+
+    # Leave all token-like text alone. A token we issued is in the mapping. Any other
+    # was written in the document: reserve it, so we never issue the same one.
+    existing = [Span(*m.span(), "TOKEN") for m in TOKEN.finditer(text)]
+    in_text = {text[t.start : t.end] for t in existing}
+    reserved = (set(earlier.reserved) if earlier else set()) | (in_text - set(mapping))
+
+    detected = find_every_use(text, known_names, values, existing)
+    # Earlier names come first, so a client keeps the identity they already have.
+    names = [v.value for v in values if v.type == "PERSON"]
+    names += [text[s.start : s.end] for s in detected if s.type == "PERSON"]
+    full_names = find_full_names(names + known_names)
+
+    # (type, key) -> token, for every written form seen so far
+    tokens = {(v.type, value_key(v.type, v.value)): v.token for v in values}
     spans: list[MaskedSpan] = []
     parts: list[str] = []
     position = 0  # how far we have read in the original
@@ -157,21 +206,23 @@ def mask_text(text: str, known_names: Iterable[str] = ()) -> MaskResult:
 
     for s in detected:
         original = text[s.start : s.end]
-        if s.type == "PERSON":
-            key, stored = resolve_person(original, full_names)
+        written = (s.type, value_key(s.type, original))
+        if written in tokens:
+            token = tokens[written]
         else:
-            key, stored = value_key(s.type, original), original
-
-        if (s.type, key) not in tokens:
-            prefix = TOKEN_PREFIX[s.type]
-            while True:
-                counts[prefix] = counts.get(prefix, 0) + 1
-                token = f"[{prefix}_{counts[prefix]}]"
-                if token not in reserved:
-                    break
-            tokens[(s.type, key)] = token
-            mapping[token] = stored
-        token = tokens[(s.type, key)]
+            key, stored = written[1], original
+            if s.type == "PERSON":
+                key, stored = resolve_person(original, full_names)
+            token = tokens.get((s.type, key))
+            if token is None:
+                token = next_token(TOKEN_PREFIX[s.type], reserved | set(mapping))
+                mapping[token] = stored
+                tokens[(s.type, key)] = token
+                values.append(SavedValue(s.type, stored, token))
+            tokens[written] = token
+        saved = SavedValue(s.type, original, token)
+        if saved not in values:
+            values.append(saved)
 
         before = text[position : s.start]
         parts += [before, token]
@@ -183,7 +234,7 @@ def mask_text(text: str, known_names: Iterable[str] = ()) -> MaskResult:
         position = s.end
 
     parts.append(text[position:])
-    return MaskResult("".join(parts), mapping, spans)
+    return MaskResult("".join(parts), mapping, spans, values, sorted(reserved), known_names)
 
 
 def restore_text(masked_text: str, spans: list[MaskedSpan]) -> str:

@@ -36,6 +36,9 @@ MIN_SCORE = 0.35
 # When spans overlap, the type listed first wins.
 PRIORITY = ["ADDRESS", "EMAIL", "CARD", "DOB", "SSN", "ACCOUNT", "PHONE", "AMOUNT", "PERSON"]
 
+# The same number can be written with different punctuation.
+NUMBER_TYPES = ("SSN", "ACCOUNT", "PHONE", "CARD")
+
 
 @dataclass(frozen=True)
 class Span:
@@ -278,14 +281,52 @@ def find_with_presidio(text: str) -> list[Span]:
     return spans
 
 
-def find_exact(text: str, value: str, kind: str) -> list[Span]:
-    """Find every whole-word use of value, even if split across lines."""
-    pattern = r"\s+".join(re.escape(word) for word in value.split())
-    return [Span(*m.span(), kind) for m in re.finditer(rf"(?<!\w){pattern}(?!\w)", text)]
+def value_key(kind: str, value: str) -> str:
+    """Return the same key for the same value written in different ways."""
+    if kind in NUMBER_TYPES:
+        return re.sub(r"[^a-z0-9]", "", value.lower())  # ignore dashes, spaces and "#"
+    return " ".join(value.lower().replace("’", "'").split())
 
 
 def find_name(text: str, name: str, flags: int = 0) -> list[Span]:
     return [Span(*m.span(), "PERSON") for m in re.finditer(name_pattern(name), text, flags)]
+
+
+def find_value(text: str, kind: str, value: str) -> list[Span]:
+    """Find every use of one known PII value.
+
+    The masker and the gateway's final guard both use this, so they always agree
+    on what counts as the same value.
+    """
+    if sum(c.isalnum() for c in value) < 2:
+        return []  # a single letter would match almost anywhere
+
+    if kind == "PERSON":
+        words = name_words(value)
+        if len(words) > 1:
+            # Also the surname alone, even if the document never used it that way.
+            last = surname(value)
+            alone = find_value(text, kind, last) if last != " ".join(words) else []
+            return find_name(text, value, re.IGNORECASE) + alone
+        # Capitals must match, so the surname "Price" does not hit "price".
+        forms = {value, value.title(), value.upper()} if words else set()
+        return [span for form in forms for span in find_name(text, form)]
+
+    if kind == "AMOUNT":
+        # Compare whole amounts, so "$500" does not match inside "$500,000".
+        key = value_key(kind, value)
+        return [
+            Span(*m.span(), kind) for m in AMOUNT.finditer(text) if value_key(kind, m.group()) == key
+        ]
+
+    if kind in NUMBER_TYPES:
+        characters = value_key(kind, value)
+        # Long numbers may be written with other punctuation: 912-44-7086, 912447086.
+        gap = r"[\s().-]{0,3}" if len(characters) >= 7 else "-?"
+        pattern = rf"#?(?<![A-Za-z0-9]){gap.join(characters)}(?![A-Za-z0-9])"
+    else:
+        pattern = rf"(?<!\w){r'\s+'.join(re.escape(w) for w in value.split())}(?!\w)"
+    return [Span(*m.span(), kind) for m in re.finditer(pattern, text, re.IGNORECASE)]
 
 
 def find_repeats(text: str, spans: list[Span], known_names: list[str]) -> list[Span]:
@@ -294,8 +335,8 @@ def find_repeats(text: str, spans: list[Span], known_names: list[str]) -> list[S
     names = set(known_names)
     for s in spans:
         value = text[s.start : s.end]
-        if s.type in ("SSN", "ACCOUNT", "PHONE", "CARD", "DOB"):
-            repeats += find_exact(text, value, s.type)
+        if s.type in NUMBER_TYPES or s.type == "DOB":
+            repeats += find_value(text, s.type, value)
         elif s.type == "PERSON":
             certain = re.search(rf"{TITLE}\s+$", text[: s.start]) or re.match(
                 TRUST_ENDING, text[s.end :]
@@ -305,11 +346,7 @@ def find_repeats(text: str, spans: list[Span], known_names: list[str]) -> list[S
             if len(name_words(value)) > 1 or certain:
                 names.add(value)
     for name in names | {surname(name) for name in names}:
-        if len(name) < 2:
-            continue
-        # Capitals must match, so the surname "Price" does not hit "price".
-        for form in {name, name.title(), name.upper()}:
-            repeats += find_name(text, form)
+        repeats += find_value(text, "PERSON", name)
     return repeats
 
 

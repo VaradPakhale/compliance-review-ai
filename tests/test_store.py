@@ -18,18 +18,17 @@ def store(tmp_path):
 def test_a_new_store_object_can_restore_the_document(store):
     result = mask_text(TEXT)
     store.save("doc-1", result)
-    mapping, spans = MappingStore(store.path).load("doc-1")
-    assert mapping == result.mapping
-    assert spans == result.spans
-    assert restore_text(result.masked_text, spans) == TEXT
+    loaded = MappingStore(store.path).load("doc-1")
+    assert loaded == result
+    assert restore_text(loaded.masked_text, loaded.spans) == TEXT
 
 
 def test_saving_again_replaces_and_documents_stay_separate(store):
     store.save("doc-1", mask_text(TEXT))
     store.save("doc-2", mask_text("Ivan Mercer signed."))
     store.save("doc-1", mask_text("Helen Price signed."))
-    assert store.load("doc-1")[0] == {"[CLIENT_1]": "Helen Price"}
-    assert store.load("doc-2")[0] == {"[CLIENT_1]": "Ivan Mercer"}
+    assert store.load("doc-1").mapping == {"[CLIENT_1]": "Helen Price"}
+    assert store.load("doc-2").mapping == {"[CLIENT_1]": "Ivan Mercer"}
 
 
 def test_only_the_owner_can_read_the_database(store):
@@ -46,5 +45,5 @@ def test_missing_document_error_does_not_show_the_id(store):
 
 def test_loaded_spans_hide_raw_values_in_repr(store):
     store.save("doc-1", mask_text(TEXT))
-    _, spans = store.load("doc-1")
-    assert "Roe" not in repr(spans) and "912447086" not in repr(spans)
+    loaded = store.load("doc-1")
+    assert "Roe" not in repr(loaded) and "912447086" not in repr(loaded)

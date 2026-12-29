@@ -1,4 +1,4 @@
-"""Save token mappings and spans by document_id in SQLite.
+"""Save each document's masking result by document_id in SQLite.
 
 The database holds raw PII and is NOT encrypted. Only file permissions protect it.
 Error messages leave out the document_id too, because a file name can contain a name.
@@ -11,7 +11,7 @@ from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
-from app.masking.masker import MaskedSpan, MaskResult
+from app.masking.masker import MaskedSpan, MaskResult, SavedValue
 
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "var" / "masking.db"
 
@@ -30,26 +30,27 @@ class MappingStore:
         os.chmod(self.path, 0o600)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
-                "CREATE TABLE IF NOT EXISTS maskings"
-                " (document_id TEXT PRIMARY KEY, mapping TEXT NOT NULL, spans TEXT NOT NULL)"
+                "CREATE TABLE IF NOT EXISTS documents"
+                " (document_id TEXT PRIMARY KEY, result TEXT NOT NULL)"
             )
 
     def save(self, document_id: str, result: MaskResult) -> None:
-        """Save one document's mapping and spans, replacing any earlier version."""
-        row = (
-            document_id,
-            json.dumps(result.mapping),
-            json.dumps([asdict(span) for span in result.spans]),
-        )
+        """Save one document's result as JSON, replacing any earlier version."""
         # "with db" commits on success and rolls back on error.
         with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("INSERT OR REPLACE INTO maskings VALUES (?, ?, ?)", row)
+            db.execute(
+                "INSERT OR REPLACE INTO documents VALUES (?, ?)",
+                (document_id, json.dumps(asdict(result))),
+            )
 
-    def load(self, document_id: str) -> tuple[dict[str, str], list[MaskedSpan]]:
+    def load(self, document_id: str) -> MaskResult:
         with closing(sqlite3.connect(self.path)) as db:
             row = db.execute(
-                "SELECT mapping, spans FROM maskings WHERE document_id = ?", (document_id,)
+                "SELECT result FROM documents WHERE document_id = ?", (document_id,)
             ).fetchone()
         if row is None:
             raise MappingNotFound("No mapping is saved for this document.")
-        return json.loads(row[0]), [MaskedSpan(**span) for span in json.loads(row[1])]
+        data = json.loads(row[0])
+        data["spans"] = [MaskedSpan(**span) for span in data["spans"]]
+        data["values"] = [SavedValue(**value) for value in data["values"]]
+        return MaskResult(**data)

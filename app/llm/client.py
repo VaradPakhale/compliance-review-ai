@@ -1,0 +1,157 @@
+"""The only way document text reaches an AI model.
+
+MaskedLLMClient masks the text itself, checks the whole payload for leaks, and only
+then hands it to a backend. Callers pass raw text and cannot switch masking off.
+"""
+
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field, replace
+from threading import Lock
+from typing import Any, Protocol
+
+from app.masking.detector import find_value
+from app.masking.masker import MaskResult, mask_text, restore_text
+from app.masking.store import MappingNotFound, MappingStore
+
+
+class LLMError(Exception):
+    """The AI call failed. The message never contains document text."""
+
+
+class LeakBlocked(Exception):
+    """The final guard found a raw value, so nothing was sent."""
+
+
+class DocumentAlreadyMasked(Exception):
+    """This document_id already has a saved masking that does not fit the request."""
+
+
+@dataclass(frozen=True)
+class Payload:
+    """Everything a backend may send. There is no document_id, as it can hold a name."""
+
+    text: str = field(repr=False)
+    instructions: str = field(default="", repr=False)
+    response_schema: dict[str, Any] | None = field(default=None, repr=False)
+
+
+class Backend(Protocol):
+    def complete(self, payload: Payload) -> str: ...
+
+    def embed(self, payload: Payload) -> list[float]: ...
+
+
+def all_strings(value: Any) -> Iterator[str]:
+    """Yield every string inside nested dicts and lists, including the keys."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield str(key)
+            yield from all_strings(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from all_strings(item)
+    elif value is not None:
+        yield str(value)
+
+
+def check_for_leaks(payload: Payload, saved: MaskResult) -> None:
+    """Raise LeakBlocked if any raw value of this document is in the payload."""
+    raw_values = {(v.type, v.value) for v in saved.values}
+    raw_values |= {("PERSON", name) for name in saved.known_names}
+    for place in ("text", "instructions", "response_schema"):
+        for string in all_strings(getattr(payload, place)):
+            for kind, value in raw_values:
+                if find_value(string, kind, value):
+                    # Say what and where, but never the value.
+                    raise LeakBlocked(f"Call blocked: {kind} in {place}")
+
+
+class MaskedLLMClient:
+    def __init__(self, backend: Backend, store: MappingStore):
+        self._backend = backend
+        self._store = store
+        # Two sections masked at once could give one token to two different values.
+        self._lock = Lock()
+
+    def mask_document(self, document_id: str, text: str, known_names: Iterable[str] = ()) -> str:
+        """Mask and save a whole document. Call this before sending it in sections."""
+        known_names = list(known_names)
+        with self._lock:
+            saved = self._load(document_id)
+            if saved is None:
+                return self._mask_first(document_id, text, known_names).masked_text
+            if known_names or restore_text(saved.masked_text, saved.spans) != text:
+                raise DocumentAlreadyMasked(
+                    "This document is already masked. Use a new document_id for new text or names."
+                )
+            return saved.masked_text
+
+    def complete(
+        self,
+        document_id: str,
+        instructions: str,
+        text: str,
+        response_schema: Any = None,
+        known_names: Iterable[str] = (),
+    ) -> str:
+        """Send text with instructions and return the AI reply, still masked.
+
+        response_schema is a JSON schema dict or a Pydantic model class.
+        """
+        if hasattr(response_schema, "model_json_schema"):
+            response_schema = response_schema.model_json_schema()
+        masked, saved = self._mask(document_id, text, known_names)
+        payload = Payload(masked, instructions, response_schema)
+        check_for_leaks(payload, saved)
+        return self._backend.complete(payload)
+
+    def embed(
+        self, document_id: str, text: str, known_names: Iterable[str] = ()
+    ) -> list[float]:
+        masked, saved = self._mask(document_id, text, known_names)
+        payload = Payload(masked)
+        check_for_leaks(payload, saved)
+        return self._backend.embed(payload)
+
+    def _load(self, document_id: str) -> MaskResult | None:
+        try:
+            return self._store.load(document_id)
+        except MappingNotFound:
+            return None
+
+    def _mask_first(self, document_id: str, text: str, known_names: list[str]) -> MaskResult:
+        if not text.strip():
+            raise ValueError("The document has no text.")
+        result = mask_text(text, known_names)
+        self._store.save(document_id, result)
+        return result
+
+    def _mask(
+        self, document_id: str, text: str, known_names: Iterable[str]
+    ) -> tuple[str, MaskResult]:
+        """Return (text to send, everything saved for the document)."""
+        known_names = list(known_names)
+        with self._lock:
+            saved = self._load(document_id)
+            if saved is None:
+                saved = self._mask_first(document_id, text, known_names)
+                return saved.masked_text, saved
+            if known_names:
+                raise DocumentAlreadyMasked(
+                    "known_names can only be given when a document is first masked."
+                )
+            # A slice of our own masked text is sent as it is. AI quotes are checked
+            # against that saved text, so every character must stay the same.
+            if text in saved.masked_text:
+                return text, saved
+
+            section = mask_text(text, earlier=saved)
+            # Keep the whole document's text and spans. Add only the new values.
+            saved = replace(
+                saved,
+                mapping=section.mapping,
+                values=section.values,
+                reserved=section.reserved,
+            )
+            self._store.save(document_id, saved)
+            return section.masked_text, saved
