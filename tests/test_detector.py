@@ -127,6 +127,85 @@ def test_market_figures_and_prices_survive(text):
     assert found(text, "AMOUNT") == []
 
 
+@pytest.mark.parametrize(
+    "text, amounts",
+    [
+        # The clue word and the amount are separated by commas.
+        ("Your balance, as of June, is $5,000.", ["$5,000"]),
+        ("Nadia Voss called.\n\nThe deposit, made in May, was $620.", ["$620"]),
+        # A market word next to the amount still protects it.
+        ("Investors moved $3 billion into bonds, which may affect your account.", []),
+    ],
+)
+def test_clue_words_work_across_commas(text, amounts):
+    assert found(text, "AMOUNT") == amounts
+
+
+# --- Business words after a client's name ---
+
+
+@pytest.mark.parametrize(
+    "text, person, amount",
+    [
+        ("Helen Price Capital gains were $400.", "Helen Price", "$400"),
+        ("Nadia Voss Investments fell to $7,100.", "Nadia Voss", "$7,100"),
+        ("The Lindqvist Family Trust holds $90,000.", "Lindqvist", "$90,000"),
+        ("The Omar Haddad Revocable Trust holds $2,000.", "Omar Haddad", "$2,000"),
+    ],
+)
+def test_client_name_before_a_business_word_is_masked(text, person, amount):
+    assert found(text, "PERSON") == [person]
+    assert found(text, "AMOUNT") == [amount]
+
+
+def test_ordinary_trusts_are_not_people():
+    assert detect("Sutter Real Estate Investment Trust rose.") == []
+
+
+# --- Cards ---
+
+
+@pytest.mark.parametrize(
+    "card",
+    ["4111 1111 1111 1111", "5555-5555-5555-4444", "2223003122003222", "3782 822463 10005"],
+)
+def test_card_numbers_are_found(card):
+    assert found(f"Paid with {card} exp 04/27.", "CARD") == [card]
+
+
+def test_number_that_fails_the_checksum_is_not_a_card():
+    assert found("Order 4111 1111 1111 1112 shipped.", "CARD") == []
+
+
+# --- Birth dates ---
+
+
+@pytest.mark.parametrize(
+    "text, date",
+    [
+        ("She was born on 12 April 1961.", "12 April 1961"),
+        ("Born in Dover on April 12, 1961.", "April 12, 1961"),
+        ("Date of birth: 04/12/1961", "04/12/1961"),
+        ("DOB 1961-04-12", "1961-04-12"),
+        ("04/12/1961 (date of birth)", "04/12/1961"),
+    ],
+)
+def test_birth_dates_are_found(text, date):
+    assert found(text, "DOB") == [date]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Signed on 3 May 2026.",
+        "The office opened on April 2, 2009.",
+        "Born in Ohio, she signed on 3 May 2026.",
+    ],
+)
+def test_ordinary_dates_survive(text):
+    assert found(text, "DOB") == []
+
+
 # --- Overlaps ---
 
 

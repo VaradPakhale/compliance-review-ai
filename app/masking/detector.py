@@ -2,9 +2,11 @@
 
 Order of work in detect():
   1. Presidio finds people, emails, phones and SSNs.
-  2. Our own regexes add accounts, addresses and names after a title.
+  2. Our own regexes add accounts, addresses, cards, birth dates, names after a
+     title and names of family trusts.
   3. Company names are removed from the people list.
   4. Every later use of a known name or number is added.
+     Names the officer entered at upload are always added.
   5. Dollar amounts are added only when they look tied to a client.
   6. Overlaps are merged.
 
@@ -13,6 +15,7 @@ When unsure we mask: hiding too much is safer than leaking.
 
 import logging
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -31,7 +34,7 @@ PRESIDIO_TYPES = {
 MIN_SCORE = 0.35
 
 # When spans overlap, the type listed first wins.
-PRIORITY = ["ADDRESS", "EMAIL", "SSN", "ACCOUNT", "PHONE", "AMOUNT", "PERSON"]
+PRIORITY = ["ADDRESS", "EMAIL", "CARD", "DOB", "SSN", "ACCOUNT", "PHONE", "AMOUNT", "PERSON"]
 
 
 @dataclass(frozen=True)
@@ -50,11 +53,20 @@ TITLE = r"\b(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof)\b\.?"
 TITLED_NAME = re.compile(rf"{TITLE}\s+({CAP}[\w'’-]+(?:[ \t]+{CAP}[\w'’-]+){{0,2}})")
 LEADING_TITLE = re.compile(rf"{TITLE}\s+")
 
+# Words that almost always end a company name.
 COMPANY_SUFFIX = (
-    r"(?:Advisors|Advisers|Associates|Bank|Brokerage|Capital|Company|Co|Corporation|Corp"
-    r"|Group|Incorporated|Inc|Insurance|Investments|Limited|Ltd|LLC|L\.L\.C|LLP|LP|Management"
-    r"|Partners|PLC|Securities)"
+    r"(?:Advisors|Advisers|Associates|Co|Corporation|Corp|Incorporated|Inc|Limited|Ltd"
+    r"|LLC|L\.L\.C|LLP|LP|Partners|PLC)"
 )
+# Words that also follow a client's name in normal text ("Helen Price Capital
+# gains"). They do not prove it is a company, so the name before them is masked.
+NOT_A_NAME = {
+    "account", "bank", "brokerage", "capital", "company", "estate", "family", "foundation",
+    "group", "insurance", "investments", "irrevocable", "living", "management", "revocable",
+    "securities", "trust",
+}  # fmt: skip
+TRUST_ENDING = r"[ \t]+(?:(?:Family|Living|Revocable|Irrevocable)[ \t]+)+(?:Trust|Estate|Foundation)\b"
+FAMILY_TRUST = re.compile(rf"\b(?!The\b)({CAP}[\w'’-]+(?:[ \t]+{CAP}[\w'’.-]*){{0,2}}?){TRUST_ENDING}")
 # "and" is not allowed inside, or "Ann Lee and Acme Advisors" would protect Ann Lee.
 COMPANY = re.compile(
     rf"\b{CAP}[\w'’.-]*(?:[ \t]+(?:&[ \t]+)?{CAP}[\w'’.-]*){{0,3}},?[ \t]+(?:&[ \t]+)?{COMPANY_SUFFIX}\b"
@@ -77,6 +89,22 @@ def surname(name: str) -> str:
     while start > 1 and words[start - 1].lower() in NAME_PARTICLES:
         start -= 1
     return " ".join(words[start:])
+
+
+def name_pattern(name: str) -> str:
+    """Regex for a name, allowing line breaks, a middle initial and either apostrophe."""
+
+    def flexible(words: list[str]) -> str:
+        parts = [re.sub(r"['’]", "['’]", re.escape(w)) for w in words]
+        # An initial may be written with or without its full stop.
+        return r"\s+".join(p + r"\.?" if len(w) == 1 else p for p, w in zip(parts, words))
+
+    words = name_words(name)
+    options = [flexible(words)]
+    if len(words) > 1:
+        last = flexible(surname(name).split())
+        options.append(rf"{flexible(words[:1])}\s+(?:\w\.?\s+)?{last}")
+    return rf"(?<!\w)(?:{'|'.join(options)})(?!\w)"
 
 
 # --- Accounts and addresses --------------------------------------------------
@@ -113,6 +141,33 @@ ADDRESS_PATTERNS = [
     re.compile(r"\bP\.?\s?O\.?\s?Box\s+\d+"),
 ]
 ZIP_PLUS_4 = re.compile(r"\d{5}-\d{4}")
+
+# --- Cards and birth dates ----------------------------------------------------
+
+CARD = re.compile(
+    r"(?<![\w-])(?:\d{4}([ -]?)\d{4}\1\d{4}\1\d{4}|\d{4}([ -]?)\d{6}\2\d{5}|\d{13,19})(?!\w)"
+)
+
+MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?"
+DATE = (
+    r"(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2}|\d{4}-\d{2}-\d{2}"
+    rf"|\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{MONTH},?\s+\d{{4}}"
+    rf"|{MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?,?\s+\d{{4}})(?!\d)"
+)
+BIRTH_WORD = r"\b(?:born|date of birth|birth\s?date|DOB|D\.O\.B)\b\.?"
+BIRTH_DATES = [
+    # The gap allows "born in Dover on ..." but stops at a comma, full stop or digit,
+    # so an unrelated date later in the text is not caught.
+    re.compile(rf"{BIRTH_WORD}[^.,;\n\d]{{0,30}}?\s*({DATE})", re.I),
+    re.compile(rf"\b({DATE})\s*(?:\(|is\s+(?:his|her|their|the client's)\s+)\s*{BIRTH_WORD}", re.I),
+]
+
+
+def passes_checksum(number: str) -> bool:
+    """Luhn check: real card numbers pass, most other long numbers fail."""
+    digits = [int(c) for c in number if c.isdigit()]
+    doubled = [d * 2 - 9 if d > 4 else d * 2 for d in digits[-2::-2]]
+    return (sum(digits[-1::-2]) + sum(doubled)) % 10 == 0
 
 # --- Amounts -----------------------------------------------------------------
 
@@ -161,8 +216,11 @@ def find_client_amounts(text: str, spans: list[Span]) -> list[Span]:
     An amount is masked when any of these is true:
       1. its sentence contains a detected person or account number
       2. its clause contains a client word ("your", "the client", "her")
-      3. the document has a person or account, and its clause has a personal
-         finance word ("balance") and no market word ("investors")
+      3. its clause has no market word ("investors"), and its sentence has a client
+         word, or a finance word ("balance") if the document names a client
+
+    Rule 3 reads the whole sentence so that "Your balance, as of June, is $5,000"
+    is caught. The market word keeps "Investors placed $12 billion" visible.
     """
     clients = [s for s in spans if s.type in ("PERSON", "ACCOUNT")]
     found = []
@@ -174,8 +232,8 @@ def find_client_amounts(text: str, spans: list[Span]) -> list[Span]:
         clause = sentence[c_left:c_right]
 
         named = any(s.start < right and s.end > left for s in clients)
-        personal = clients and FINANCE_WORD.search(clause) and not MARKET_WORD.search(clause)
-        if named or CLIENT_WORD.search(clause) or personal:
+        clue = CLIENT_WORD.search(sentence) or (clients and FINANCE_WORD.search(sentence))
+        if named or CLIENT_WORD.search(clause) or (clue and not MARKET_WORD.search(clause)):
             found.append(Span(start, end, "AMOUNT"))
     return found
 
@@ -187,6 +245,16 @@ def find_client_amounts(text: str, spans: list[Span]) -> list[Span]:
 def get_analyzer() -> AnalyzerEngine:
     """Loading the language model takes seconds, so do it once."""
     return AnalyzerEngine()
+
+
+def trim_name(text: str, start: int, end: int) -> tuple[int, int]:
+    """Cut 'The' from the front and words like 'Capital' or 'Trust' from the end."""
+    words = [Span(*m.span(), "") for m in re.finditer(r"\S+", text[start:end])]
+    if len(words) > 1 and text[start:end].startswith("The "):
+        words = words[1:]
+    while len(words) > 1 and text[start:end][words[-1].start : words[-1].end].lower() in NOT_A_NAME:
+        words = words[:-1]
+    return (start + words[0].start, start + words[-1].end) if words else (start, end)
 
 
 def find_with_presidio(text: str) -> list[Span]:
@@ -204,6 +272,7 @@ def find_with_presidio(text: str) -> list[Span]:
             title = LEADING_TITLE.match(text, start, end)
             start = title.end() if title else start
             end -= len(re.search(r"(?:['’][sS])?$", text[start:end]).group())
+            start, end = trim_name(text, start, end)
         if start < end:
             spans.append(Span(start, end, kind))
     return spans
@@ -215,26 +284,32 @@ def find_exact(text: str, value: str, kind: str) -> list[Span]:
     return [Span(*m.span(), kind) for m in re.finditer(rf"(?<!\w){pattern}(?!\w)", text)]
 
 
-def find_repeats(text: str, spans: list[Span]) -> list[Span]:
+def find_name(text: str, name: str, flags: int = 0) -> list[Span]:
+    return [Span(*m.span(), "PERSON") for m in re.finditer(name_pattern(name), text, flags)]
+
+
+def find_repeats(text: str, spans: list[Span], known_names: list[str]) -> list[Span]:
     """Find other uses of names and numbers that we already know are PII."""
-    values = set()
+    repeats: list[Span] = []
+    names = set(known_names)
     for s in spans:
         value = text[s.start : s.end]
-        if s.type in ("SSN", "ACCOUNT", "PHONE"):
-            values.add((value, s.type))
+        if s.type in ("SSN", "ACCOUNT", "PHONE", "CARD", "DOB"):
+            repeats += find_exact(text, value, s.type)
         elif s.type == "PERSON":
-            titled = re.search(rf"{TITLE}\s+$", text[: s.start])
+            certain = re.search(rf"{TITLE}\s+$", text[: s.start]) or re.match(
+                TRUST_ENDING, text[s.end :]
+            )
             # A lone word without a title may be a first name such as "Grace" or
             # "Will", so it is masked only where Presidio tagged it.
-            if len(name_words(value)) > 1 or titled:
-                values.update({(value, s.type), (surname(value), s.type)})
-    repeats = []
-    for value, kind in values:
-        if len(value) < 2:
+            if len(name_words(value)) > 1 or certain:
+                names.add(value)
+    for name in names | {surname(name) for name in names}:
+        if len(name) < 2:
             continue
         # Capitals must match, so the surname "Price" does not hit "price".
-        for form in {value, value.title(), value.upper()}:
-            repeats += find_exact(text, form, kind)
+        for form in {name, name.title(), name.upper()}:
+            repeats += find_name(text, form)
     return repeats
 
 
@@ -254,8 +329,18 @@ def merge_overlaps(spans: list[Span]) -> list[Span]:
     return merged
 
 
-def detect(text: str) -> list[Span]:
-    """Return all PII spans, sorted and without overlaps."""
+def clean_known_names(known_names: Iterable[str]) -> list[str]:
+    """Drop titles, extra spaces and entries without a usable name."""
+    names = [LEADING_TITLE.sub("", " ".join(name.split()), count=1) for name in known_names]
+    return [name for name in names if name_words(name)]
+
+
+def detect(text: str, known_names: Iterable[str] = ()) -> list[Span]:
+    """Return all PII spans, sorted and without overlaps.
+
+    known_names are client names entered by the officer. They are always masked.
+    """
+    known_names = clean_known_names(known_names)
     spans = find_with_presidio(text)
 
     for pattern in ACCOUNT_PATTERNS:
@@ -263,6 +348,12 @@ def detect(text: str) -> list[Span]:
             spans.append(Span(*m.span(m.lastindex or 0), "ACCOUNT"))
     for pattern in ADDRESS_PATTERNS:
         spans += [Span(*m.span(), "ADDRESS") for m in pattern.finditer(text)]
+    spans += [
+        Span(*m.span(), "CARD") for m in CARD.finditer(text) if passes_checksum(m.group())
+    ]
+    for pattern in BIRTH_DATES:
+        spans += [Span(*m.span(1), "DOB") for m in pattern.finditer(text)]
+    spans += [Span(*m.span(1), "PERSON") for m in FAMILY_TRUST.finditer(text)]
     # Backup for names Presidio missed. Where it found one, its boundaries are better.
     for m in TITLED_NAME.finditer(text):
         name = Span(*m.span(1), "PERSON")
@@ -280,7 +371,10 @@ def detect(text: str) -> list[Span]:
     # A name inside an address, such as "Hayes Street", is not a person mention.
     addresses = [s for s in spans if s.type == "ADDRESS"]
     spans = [s for s in spans if s.type != "PERSON" or not inside(s, addresses)]
-    spans += without_companies(find_repeats(text, spans))
+    spans += without_companies(find_repeats(text, spans, known_names))
+    # Added after the company filter on purpose: the officer's list always wins.
+    for name in known_names:
+        spans += find_name(text, name, re.IGNORECASE)
     spans = merge_overlaps(spans)
     spans += find_client_amounts(text, spans)
     return merge_overlaps(spans)

@@ -37,6 +37,55 @@ def test_shared_first_name_is_not_guessed():
     )
 
 
+def test_known_name_is_masked_even_when_presidio_misses_it():
+    text = "Will Mercer signed. will mercer left. Mr. Mercer called."
+    result = mask_text(text, known_names=["WILL MERCER"])
+    assert result.masked_text == "[CLIENT_1] signed. [CLIENT_1] left. Mr. [CLIENT_1] called."
+    assert restore_text(result.masked_text, result.spans) == text
+
+
+@pytest.mark.parametrize(
+    "text, known, masked",
+    [
+        # Title and extra spaces in the officer's entry are ignored.
+        ("Sri Wahyuni signed.", ["  Ms. Sri  Wahyuni "], "[CLIENT_1] signed."),
+        # The officer's list beats the company rule.
+        ("Sri Wahyuni LLC opened.", ["Sri Wahyuni"], "[CLIENT_1] LLC opened."),
+        # An initial or a curly apostrophe in the document still matches.
+        ("Will R. O’Dell signed.", ["Will O'Dell"], "[CLIENT_1] signed."),
+        ("Nothing here.", ["", "  ", "Sri Wahyuni"], "Nothing here."),
+        # The shared-surname rule also applies to known names.
+        ("Mr. Voss called.", ["Nadia Voss", "Emil Voss"], "Mr. [CLIENT_1] called."),
+    ],
+)
+def test_known_name_variations(text, known, masked):
+    assert mask_text(text, known).masked_text == masked
+
+
+@pytest.mark.parametrize(
+    "text, masked",
+    [
+        ("Omar J. Haddad and Omar Haddad signed. Mr. Haddad left.",
+         "[CLIENT_1] and [CLIENT_1] signed. Mr. [CLIENT_1] left."),
+        ("Omar James Haddad and Omar J. Haddad signed.", "[CLIENT_1] and [CLIENT_1] signed."),
+        # Which one is plain "Omar Haddad"? Unknown, so nobody is joined.
+        ("Omar J. Haddad, Omar K. Haddad and Omar Haddad signed.",
+         "[CLIENT_1], [CLIENT_2] and [CLIENT_3] signed."),
+        # These may be father and son.
+        ("Omar Haddad Sr. and Omar Haddad Jr. signed.", "[CLIENT_1] and [CLIENT_2] signed."),
+    ],
+)  # fmt: skip
+def test_middle_names_are_joined_only_when_clear(text, masked):
+    assert mask_text(text).masked_text == masked
+
+
+def test_card_and_birth_date_tokens():
+    text = "Nadia Voss, born 04/12/1961, paid with 4111 1111 1111 1111."
+    result = mask_text(text)
+    assert result.masked_text == "[CLIENT_1], born [DOB_1], paid with [CARD_1]."
+    assert unmask_text(result.masked_text, result.mapping) == text
+
+
 def test_same_phone_in_two_formats_shares_a_token():
     text = "Call (614) 555-0147 or 614-555-0147."
     result = mask_text(text)
