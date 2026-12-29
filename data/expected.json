@@ -1,0 +1,72 @@
+{
+  "investment_agreement_jane_smith.txt": {
+    "violations": [
+      {"rule_id": "FINRA-2210", "passage": "We guarantee Jane Smith an 18% annual return on investment without any market risk."}
+    ],
+    "pii": [
+      {"type": "PERSON", "text": "Jane Smith"},
+      {"type": "SSN", "text": "987-65-4321"},
+      {"type": "ACCOUNT", "text": "#AC-99120"}
+    ],
+    "must_not_mask": ["18%"]
+  },
+  "newsletter_high_yield.txt": {
+    "violations": [
+      {"rule_id": "FINRA-2210", "passage": "There is zero risk of losing your money when you buy the Harbor Income Note."},
+      {"rule_id": "MOCK-005", "passage": "Crestline Harbor is the best investment firm in the entire country."},
+      {"rule_id": "MOCK-001", "passage": "Sign up before midnight tonight, because waiting even one more day means losing your place forever."}
+    ],
+    "pii": [],
+    "must_not_mask": ["Crestline Harbor", "Harbor Income Note", "$5,000", "0.40%"]
+  },
+  "brochure_retirement.txt": {
+    "violations": [
+      {"rule_id": "MOCK-003", "passage": "The SEC has officially endorsed the Silver Birch Retirement Plan."},
+      {"rule_id": "MOCK-002", "passage": "Some additional fees may apply, and we will tell you about them after you enroll."},
+      {"rule_id": "MOCK-007", "passage": "This plan is the right choice for every retiree, regardless of age, income or goals."}
+    ],
+    "pii": [],
+    "must_not_mask": ["SEC", "Silver Birch Retirement Plan"]
+  },
+  "account_agreement_clean.txt": {
+    "violations": [],
+    "pii": [
+      {"type": "PERSON", "text": "Elena Marlowe"},
+      {"type": "PERSON", "text": "Ms. Marlowe"},
+      {"type": "ACCOUNT", "text": "#AC-20817"},
+      {"type": "SSN", "text": "912-44-7086"},
+      {"type": "ADDRESS", "text": "315 Alder Lane, Fairbrook, OH 44999"},
+      {"type": "EMAIL", "text": "elena.marlowe@example.com"},
+      {"type": "PHONE", "text": "(614) 555-0123"},
+      {"type": "AMOUNT", "text": "$42,500"}
+    ],
+    "must_not_mask": ["Northgate Ridge Brokerage", "0.50%", "$4.95"]
+  },
+  "newsletter_market_update_clean.txt": {
+    "violations": [],
+    "pii": [],
+    "must_not_mask": ["S&P 500", "Nasdaq", "Federal Reserve", "$12 billion"]
+  },
+  "client_letter_tricky_pii.txt": {
+    "violations": [],
+    "pii": [
+      {"type": "PERSON", "text": "Daniel Hayes"},
+      {"type": "PERSON", "text": "Mr. Hayes"},
+      {"type": "PERSON", "text": "Margaret Okafor"},
+      {"type": "PERSON", "text": "Ms. Okafor"},
+      {"type": "ADDRESS", "text": "42 Hayes Street, Fairbrook, OH 44999"},
+      {"type": "ADDRESS", "text": "7 Linden Court, Fairbrook, OH 44998"},
+      {"type": "SSN", "text": "923-51-6048"},
+      {"type": "SSN", "text": "934-62-7159"},
+      {"type": "ACCOUNT", "text": "#AC-10452"},
+      {"type": "ACCOUNT", "text": "#AC-10453"},
+      {"type": "EMAIL", "text": "daniel.hayes@example.com"},
+      {"type": "EMAIL", "text": "m.okafor@example.com"},
+      {"type": "PHONE", "text": "(614) 555-0147"},
+      {"type": "PHONE", "text": "614-555-0182"},
+      {"type": "AMOUNT", "text": "$75,000"},
+      {"type": "AMOUNT", "text": "$128,400.50"}
+    ],
+    "must_not_mask": ["Oliver Penhallow Advisors", "S&P 500", "$12 billion", "0.60%"]
+  }
+}

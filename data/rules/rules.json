@@ -1,0 +1,62 @@
+[
+  {
+    "rule_id": "FINRA-2210",
+    "title": "Guaranteed returns or zero risk",
+    "description": "Promising guaranteed returns or claims of zero risk is prohibited.",
+    "severity": "CRITICAL"
+  },
+  {
+    "rule_id": "MOCK-001",
+    "title": "Pressure tactics",
+    "description": "Pushing the reader to decide quickly through artificial deadlines, scarcity or fear of missing out is prohibited.",
+    "severity": "HIGH"
+  },
+  {
+    "rule_id": "MOCK-002",
+    "title": "Undisclosed fees",
+    "description": "Telling the client that they will or may pay fees, while withholding or being vague about the amount or basis, is prohibited.",
+    "severity": "HIGH"
+  },
+  {
+    "rule_id": "MOCK-003",
+    "title": "False regulator endorsement",
+    "description": "Claiming that the SEC, FINRA or any other regulator has approved, endorsed or recommended a firm or product is prohibited.",
+    "severity": "CRITICAL"
+  },
+  {
+    "rule_id": "MOCK-004",
+    "title": "Misleading performance claims",
+    "description": "Presenting past or hypothetical investment results in an exaggerated or selective way, such as showing only the best year, is prohibited.",
+    "severity": "HIGH"
+  },
+  {
+    "rule_id": "MOCK-005",
+    "title": "Unsupported superlatives",
+    "description": "Ranking a firm, its staff or a product above all others, using words such as best or number one, without citing evidence is prohibited.",
+    "severity": "MEDIUM"
+  },
+  {
+    "rule_id": "MOCK-006",
+    "title": "Misleading testimonials",
+    "description": "Using a customer quote or story that is invented, secretly paid for or presented as the typical client experience is prohibited.",
+    "severity": "MEDIUM"
+  },
+  {
+    "rule_id": "MOCK-007",
+    "title": "Unsuitable blanket recommendations",
+    "description": "Recommending a product or strategy as suitable for everyone, regardless of their personal circumstances, is prohibited.",
+    "severity": "HIGH"
+  },
+  {
+    "rule_id": "MOCK-008",
+    "title": "False tax claims",
+    "description": "Making untrue statements about how an investment is taxed, such as saying that it removes all tax for any investor, is prohibited.",
+    "severity": "HIGH"
+  },
+  {
+    "rule_id": "MOCK-009",
+    "title": "Undisclosed conflicts of interest",
+    "description": "Hiding or being vague about a payment or benefit that the firm or adviser receives from a third party for recommending a product is prohibited.",
+    "severity": "HIGH"
+  }
+]
