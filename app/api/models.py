@@ -14,7 +14,8 @@ MAX_BODY_BYTES = 1_500_000
 
 def no_broken_characters(value: str) -> str:
     # Half an emoji ("\ud83d" alone) is valid JSON, but cannot be masked or saved.
-    if any("\ud800" <= c <= "\udfff" for c in value):
+    # Zero characters mean the file was read wrongly. "J\0a\0n\0e" would not be masked.
+    if any("\ud800" <= c <= "\udfff" or c == "\0" for c in value):
         raise ValueError
     return value
 
@@ -70,6 +71,8 @@ class AnalyzeRequest(Request):
 class DecisionRequest(Request):
     officer: short_text(100) = Field(repr=False)
     decision: Literal["approved", "rejected"]
+    # The time of the analysis the officer saw. If there is a newer one, we refuse.
+    analysed_at: str
     note: long_text(2000) | None = Field(default=None, repr=False)
     confirm_incomplete: bool = False
 
@@ -81,6 +84,7 @@ FIELD_HELP = {
     "fresh": "true or false",
     "officer": "the officer's name, up to 100 characters",
     "decision": '"approved" or "rejected"',
+    "analysed_at": "the analysed_at value of the analysis you are deciding on",
     "note": "text of up to 2,000 characters",
     "confirm_incomplete": "true or false",
 }

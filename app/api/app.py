@@ -7,6 +7,7 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.models import (
@@ -26,6 +27,21 @@ from app.masking.masker import restore_text
 from app.masking.store import MappingStore
 
 VAR = Path(__file__).resolve().parents[2] / "var"
+WEB = Path(__file__).resolve().parents[1] / "web"
+
+SECURITY_HEADERS = {
+    "Cache-Control": "no-store",
+    # The browser may load only our own scripts and styles, and talk only to this app.
+    # form-action: a form can never send itself, which would put names in the address.
+    # require-trusted-types-for: browsers that know it refuse innerHTML altogether.
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; "
+        "require-trusted-types-for 'script'; trusted-types 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 
 
 def create_app(backend: Backend, folder: Path = VAR) -> FastAPI:
@@ -59,7 +75,7 @@ def create_app(backend: Backend, folder: Path = VAR) -> FastAPI:
                 response = JSONResponse(
                     {"detail": "Something went wrong in this app. Contact support."}, 500
                 )
-        response.headers["Cache-Control"] = "no-store"
+        response.headers.update(SECURITY_HEADERS)
         return response
 
     @app.exception_handler(RequestValidationError)
@@ -116,6 +132,10 @@ def create_app(backend: Backend, folder: Path = VAR) -> FastAPI:
         record = find(document_id)
         allowed = approval(record)
         refused = record.decision is not None or record.analysis is None
+        if not refused and body.analysed_at != record.analysed_at:
+            raise HTTPException(
+                409, "The analysis has changed since you opened it. Read the new one first."
+            )
         if body.decision == "approved":
             unconfirmed = allowed["needs_confirmation"] and not body.confirm_incomplete
             refused = not allowed["possible"] or unconfirmed
@@ -126,4 +146,6 @@ def create_app(backend: Backend, folder: Path = VAR) -> FastAPI:
             raise HTTPException(409, "This document has just changed. Load it again.")
         return review(document_id)
 
+    # Last, so it only gets the addresses that are not part of the API.
+    app.mount("/", StaticFiles(directory=WEB, html=True))
     return app

@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Never changed to a file name, because browsers save titles in their history. -->
+  <title>Compliance Review</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <p class="brand">Compliance Review</p>
+    <p>The AI points out possible problems. An officer makes every decision.</p>
+  </header>
+
+  <main>
+    <p id="message" class="error" role="alert" hidden></p>
+
+    <!-- Documents and upload -->
+    <div id="list-view" hidden>
+      <h1 id="list-title" tabindex="-1">Documents</h1>
+      <div class="list-layout">
+        <section aria-labelledby="table-title">
+          <h2 id="table-title">All documents</h2>
+          <p id="list-loading" role="status">Loading documents...</p>
+          <p id="list-empty" class="empty" hidden>No documents yet. Add a .txt file to begin.</p>
+          <table id="list-table" hidden>
+            <thead>
+              <tr>
+                <th scope="col">File</th>
+                <th scope="col">Status</th>
+                <th scope="col">Analysis</th>
+                <th scope="col">Flags</th>
+                <th scope="col">Uploaded</th>
+              </tr>
+            </thead>
+            <tbody id="list-rows"></tbody>
+          </table>
+        </section>
+
+        <section class="panel" aria-labelledby="upload-title">
+          <h2 id="upload-title">Add a document</h2>
+          <form id="upload-form" autocomplete="off" novalidate>
+            <div id="drop-zone" class="drop-zone">
+              <label for="file">Choose a .txt file, or drop one here</label>
+              <input id="file" type="file" accept=".txt">
+            </div>
+            <label for="names">Client names (optional), one per line</label>
+            <textarea id="names" rows="4" spellcheck="false" autocomplete="off"
+              aria-describedby="names-help"></textarea>
+            <p id="names-help" class="help">These names will always be hidden from the AI, even if
+              the automatic check would miss them. If the document also uses a first name or
+              nickname alone, add it on its own line.</p>
+            <button id="upload-button" class="primary" type="submit">Upload</button>
+            <p id="upload-progress" role="status"></p>
+          </form>
+        </section>
+      </div>
+    </div>
+
+    <!-- One document -->
+    <div id="review-view" hidden>
+      <p><a href="#">Back to all documents</a></p>
+      <h1 id="review-title" tabindex="-1">Loading document...</h1>
+      <p id="review-meta"></p>
+
+      <div id="review-body" class="review-layout" hidden>
+        <section class="document-panel" aria-labelledby="document-title">
+          <h2 id="document-title">Document</h2>
+          <div id="document" class="document" tabindex="0" role="region"
+            aria-labelledby="document-title"></div>
+        </section>
+
+        <div class="side">
+          <section class="panel" aria-labelledby="summary-title">
+            <h2 id="summary-title">Summary</h2>
+            <p id="summary" tabindex="-1"></p>
+            <div class="buttons">
+              <button id="analyze" class="primary" type="button">Analyse document</button>
+              <button id="retry" class="primary" type="button">Retry unchecked sections</button>
+              <button id="redo" type="button">Redo full analysis</button>
+            </div>
+            <p id="analyze-progress" role="status"></p>
+          </section>
+
+          <section id="warning" class="warning" aria-labelledby="warning-title" hidden>
+            <h2 id="warning-title">Warning: read these sections yourself</h2>
+            <details id="warning-details">
+              <summary id="warning-count"></summary>
+              <ul id="warning-list"></ul>
+            </details>
+          </section>
+
+          <section id="flags" aria-labelledby="flags-title" hidden>
+            <h2 id="flags-title">Possible violations</h2>
+            <ol id="cards" class="cards"></ol>
+          </section>
+
+          <section class="panel" aria-labelledby="decision-title">
+            <h2 id="decision-title" tabindex="-1">Decision</h2>
+            <form id="decision-form" autocomplete="off" novalidate>
+              <p>You decide, not the AI. A decision is final.</p>
+              <label for="officer">Officer name</label>
+              <input id="officer" type="text" maxlength="100" autocomplete="off">
+              <label for="note">Note (optional)</label>
+              <textarea id="note" rows="3" maxlength="2000" autocomplete="off"></textarea>
+              <p id="approval-message" class="notice" hidden></p>
+              <p id="confirm-row" class="tick" hidden>
+                <input id="confirm-incomplete" type="checkbox">
+                <label for="confirm-incomplete">I accept that the analysis is incomplete</label>
+              </p>
+              <p id="decision-error" class="error" role="alert" hidden></p>
+              <div class="buttons">
+                <button id="approve" type="button" aria-describedby="approval-message">Approve</button>
+                <button id="reject" type="button" aria-describedby="approval-message">Reject</button>
+              </div>
+            </form>
+            <dl id="decision-result" class="result" hidden></dl>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-text">
+    <h2 id="dialog-title"></h2>
+    <p id="dialog-text"></p>
+    <div class="buttons">
+      <button id="dialog-cancel" type="button">Cancel</button>
+      <button id="dialog-ok" class="primary" type="button"></button>
+    </div>
+  </dialog>
+</body>
+</html>

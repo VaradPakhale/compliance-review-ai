@@ -48,6 +48,8 @@ class Api:
         return self.http.get("/api/documents").json()
 
     def decide(self, document_id, body):
+        # As the page does, unless the test gives its own time.
+        body = {"analysed_at": self.get(document_id).get("analysed_at") or "none", **body}
         # json.dumps writes a broken character as an escape, as a browser would.
         return self.http.post(f"/api/documents/{document_id}/decision", content=json.dumps(body),
                               headers={"Content-Type": "application/json"})
@@ -238,9 +240,14 @@ def test_a_decision_on_an_older_analysis_is_refused(tmp_path):
     api.analyze(document_id)
     store = ReviewStore(tmp_path / "review.db")
     seen = store.get(document_id)
-    api.analyze(document_id, fresh=True)
+    newer = api.analyze(document_id, fresh=True).json()
+    response = api.decide(document_id, {**APPROVE, "analysed_at": seen.analysed_at})
+    assert response.status_code == 409 and "has changed" in response.json()["detail"]
+    # The same check again, for a change in the last moment.
     assert not store.save_decision(seen, "approved", "Sarah Lind", None, True)
     assert store.get(document_id).decision is None
+    response = api.decide(document_id, {**APPROVE, "analysed_at": newer["analysed_at"]})
+    assert response.status_code == 200
 
 
 def test_the_ai_cannot_change_the_status(tmp_path):
@@ -296,6 +303,7 @@ GOOD = {"filename": "a.txt", "text": "Hello."}
         ({"text": ["Nadia Voss"]}, "text"),
         ({"text": None}, "text"),
         ({"text": "Nadia Voss \ud83d"}, "text"),
+        ({"text": "N\0a\0d\0i\0a\0"}, "text"),
         ({"known_names": "Nadia Voss"}, "known_names"),
         ({"known_names": ["Nadia Voss", "..."]}, "known_names"),
         ({"known_names": ["Nadia Voss"] * 51}, "known_names"),
@@ -343,6 +351,7 @@ def test_size_limits_before_reading_the_body(tmp_path):
     [
         {"decision": "pending review"},
         {"decision": "Approved"},
+        {"analysed_at": None},
         {"officer": " "},
         {"officer": "Sarah \ud83d"},
         {"note": "\ud83d"},
