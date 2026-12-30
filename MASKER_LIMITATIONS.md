@@ -55,7 +55,7 @@ When unsure we mask, because a leak is worse than a missing detail.
 - **One server process only (by design, not tested).** The lock does not work across several processes.
 
 **Calls**
-- One attempt with a 60-second timeout. There are no retries and no caching yet.
+- Each attempt has a 60-second timeout. Retries and caching are covered in `INSPECTION_LIMITATIONS.md`.
 - Tests use a local server, so they do not prove that the real Gemini accepts our requests.
 
 ## What I would improve next

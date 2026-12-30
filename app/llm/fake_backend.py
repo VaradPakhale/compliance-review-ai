@@ -13,9 +13,11 @@ class FakeBackend:
         self,
         replies: Iterable[str | Exception] = (),
         embedding: Iterable[float] = (0.1, 0.2, 0.3),
+        model_id: str = "fake-model",
     ):
         self._replies = list(replies)
         self._embedding = list(embedding)
+        self.model_id = model_id
         self.received: list[Payload] = []
 
     def complete(self, payload: Payload) -> str:

@@ -30,14 +30,21 @@ class LocalGemini:
     def __init__(self):
         self.requests: list[tuple[str, str, bytes]] = []
         self.status = 200
+        self.headers: dict[str, str] = {}
+        self.error_details: list = []
+        self.hang_up = False
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 outer.requests.append((self.path, str(self.headers), body))
+                if outer.hang_up:
+                    self.close_connection = True
+                    return
                 if outer.status != 200:
-                    reply = {"error": {"code": outer.status, "message": ERROR_TEXT}}
+                    error = {"code": outer.status, "message": ERROR_TEXT}
+                    reply = {"error": {**error, "details": outer.error_details}}
                 elif "mbed" in self.path:
                     reply = {"embeddings": [{"values": [0.5, 0.25]}]}
                 else:
@@ -46,6 +53,8 @@ class LocalGemini:
                 data = json.dumps(reply).encode()
                 self.send_response(outer.status)
                 self.send_header("Content-Type", "application/json")
+                for name, value in outer.headers.items():
+                    self.send_header(name, value)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -55,7 +64,8 @@ class LocalGemini:
 
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        # A short poll, so each test stops its server at once instead of after 0.5 s.
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
 
 
 @pytest.fixture
@@ -142,7 +152,48 @@ def test_errors_and_logs_hide_what_the_server_said(gateway, server, caplog, stat
             assert error.value.__context__ is None and error.value.__cause__ is None
     assert "failed" in caplog.text
     assert "Voss" not in caplog.text and "912-44-7086" not in caplog.text
-    assert len(server.requests) == 2  # one attempt each, no retries
+    assert len(server.requests) == 2  # one attempt each, so Google's library never retries
+
+
+@pytest.mark.parametrize(
+    "details, headers, wait",
+    [
+        ([{"@type": "x"}, {"retryDelay": "34.5s"}], {"Retry-After": "12"}, 34.5),
+        ([], {"Retry-After": "12"}, 12),
+        ([], {"Retry-After": "Fri, 01 Jan 2027 00:00:00 GMT"}, None),
+        (["odd"], {}, None),
+    ],
+)
+def test_the_suggested_wait_is_read(gateway, server, details, headers, wait):
+    server.status, server.error_details, server.headers = 429, details, headers
+    with pytest.raises(LLMError) as error:
+        gateway.complete("d", "", "Hello.")
+    assert error.value.retry_after == wait
+    assert not error.value.no_answer
+
+
+def test_a_dropped_connection_is_marked_and_tried_once(gateway, server):
+    server.hang_up = True
+    with pytest.raises(LLMError) as error:
+        gateway.complete("d", "", "Hello.")
+    assert error.value.no_answer and error.value.status is None
+    assert len(server.requests) == 1
+
+
+def test_a_timeout_is_marked_and_tried_once(server, monkeypatch):
+    monkeypatch.setattr("app.llm.gemini_backend.TIMEOUT_MS", 200)
+    # The server accepts the connection but answers nothing until the lock is free.
+    lock = threading.Event()
+    original = server.server.finish_request
+    calls = []
+    server.server.finish_request = lambda *a: (calls.append(1), lock.wait(2), original(*a))
+    try:
+        with pytest.raises(LLMError) as error:
+            GeminiBackend(server.url).complete(Payload("Hello."))
+    finally:
+        lock.set()
+    assert error.value.no_answer
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("name", ["GEMINI_API_KEY", "GEMINI_MODEL"])

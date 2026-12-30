@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from app.inspection.agent import InspectionAgent, InspectionResult
+from app.inspection.agent import BadReply, InspectionAgent, parse_reply
+from app.inspection.result import MESSAGES, InspectionResult
 from app.inspection.rules import AllRules, load_rules
-from app.llm.client import DocumentAlreadyMasked, LLMError, MaskedLLMClient
+from app.llm.client import LLMError, MaskedLLMClient
 from app.llm.fake_backend import FakeBackend
 from app.masking.store import MappingStore
 
@@ -83,19 +84,24 @@ def test_bad_flags_are_counted_and_their_text_is_not_kept_or_logged(tmp_path, ca
 @pytest.mark.parametrize(
     "bad, problem",
     [
-        (LLMError("Gemini call failed (status 503).", 503), "AI_ERROR"),
+        (LLMError("x", 503), "AI_UNAVAILABLE"),
+        (LLMError("x", no_answer=True), "AI_UNAVAILABLE"),
+        (LLMError("x", 400), "AI_ERROR"),
+        (KeyError("x"), "INTERNAL_ERROR"),
         ("not json", "BAD_JSON"),
         ("", "BAD_JSON"),
         ("[]", "BAD_JSON"),
         ("{}", "BAD_JSON"),
-        (reply("Plain words.") + "x", "BAD_JSON"),
-        ('{"flags": [{"passage": "Plain words."}]}', "BAD_JSON"),
-        (reply("Plain words.").replace("LOW", "AWFUL"), "BAD_JSON"),
+        (reply("Plain words.")[:-9], "BAD_JSON"),  # cut off
         (reply("Plain words.", status="ok"), "BAD_JSON"),
     ],
 )
 def test_a_failed_section_is_not_checked_and_the_others_still_count(tmp_path, bad, problem):
-    agent, _ = make_agent(tmp_path, reply("First is risk-free."), bad, reply("Third is risk-free."))
+    # A bad reply is asked for once more, so it is needed twice.
+    middle = [bad, bad] if problem == "BAD_JSON" else [bad]
+    agent, backend = make_agent(
+        tmp_path, reply("First is risk-free."), *middle, reply("Third is risk-free.")
+    )
     text = three_sections("First is risk-free.", "Second.", "Third is risk-free.")
     result = agent.inspect("d", text)
     assert [s.status for s in result.sections] == ["checked", "not checked", "checked"]
@@ -103,6 +109,8 @@ def test_a_failed_section_is_not_checked_and_the_others_still_count(tmp_path, ba
     assert [f.passage for f in result.flags] == ["First is risk-free.", "Third is risk-free."]
     assert not result.complete
     assert result.model_dump()["complete"] is False
+    assert result.notices == [f"Section 2 of 3 was not checked. {MESSAGES[problem]}"]
+    assert len(backend.received) == 2 + len(middle)
 
 
 def test_a_blocked_section_is_not_checked(tmp_path):
@@ -114,10 +122,115 @@ def test_a_blocked_section_is_not_checked(tmp_path):
     assert not result.complete
 
 
-def test_a_bug_in_our_own_code_is_not_hidden(tmp_path):
-    agent, _ = make_agent(tmp_path, KeyError("bug"))
-    with pytest.raises(KeyError):
-        agent.inspect("d", JANE)
+# --- Bad JSON ---
+
+
+@pytest.mark.parametrize(
+    "wrapped",
+    [
+        "```json\n{}\n```",
+        "Here is the result:\n{}\nI hope this helps.",
+        "\ufeff {} \n",
+    ],
+)
+def test_text_around_the_json_is_removed_without_asking_again(tmp_path, wrapped):
+    agent, backend = make_agent(tmp_path, wrapped.replace("{}", reply(JANE_QUOTE)))
+    result = agent.inspect("d", JANE)
+    assert result.complete and [f.passage for f in result.flags] == [JANE_QUOTE]
+    assert len(backend.received) == 1
+
+
+def test_an_unreadable_reply_is_asked_for_once_more(tmp_path):
+    agent, backend = make_agent(tmp_path, "Sorry, what?", reply(JANE_QUOTE))
+    assert agent.inspect("d", JANE).complete
+    first, second = backend.received
+    assert second.text == first.text
+    assert second.instructions.startswith(first.instructions)
+    assert "Return only the JSON" in second.instructions
+    assert "Sorry" not in second.instructions
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        reply("a b")[:-1],  # cut off
+        reply("a b") + reply("c d"),  # two answers: do not choose one
+        reply("a b").replace('"passage"', "passage"),
+        reply("a b").replace('{"flags": ', "").removesuffix("}"),  # the list alone
+        '{"flags": null}',
+        reply("a b", approved=True),
+    ],
+)
+def test_json_is_never_repaired_or_guessed(broken):
+    with pytest.raises(BadReply):
+        parse_reply(broken)
+
+
+def test_a_passage_is_kept_exactly_as_the_ai_wrote_it():
+    passage = ' odd  {spacing}, ```fences``` and "quotes"\n'
+    [flag], bad = parse_reply("```json\n" + reply(passage) + "\n```")
+    assert (flag.passage, bad) == (passage, 0)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"severity": "AWFUL"}, {"passage": None}, {"rule_id": 5}, {"approved": True}, "missing"],
+)
+def test_good_flags_are_kept_beside_a_bad_one(tmp_path, changes):
+    good = json.loads(reply(JANE_QUOTE))["flags"][0]
+    bad = {"passage": JANE_QUOTE} if changes == "missing" else {**good, **changes}
+    agent, backend = make_agent(tmp_path, json.dumps({"flags": [bad, good, "text"]}))
+    result = agent.inspect("d", JANE)
+    assert [f.passage for f in result.flags] == [JANE_QUOTE]
+    assert result.sections[0].status == "partly checked"
+    assert not result.complete
+    assert result.notices == [f"Section 1 of 1 was partly checked. {MESSAGES['BAD_FLAG']}"]
+    assert len(backend.received) == 1
+
+
+# --- inspect() never crashes ---
+
+
+@pytest.mark.parametrize("part", ["section", "document"])
+def test_a_bug_is_reported_and_logged_without_its_message(tmp_path, caplog, monkeypatch, part):
+    def broken_code(*args):
+        raise RuntimeError("Nadia Voss, SSN 912-44-7086")
+
+    agent, _ = make_agent(tmp_path, NO_FLAGS)
+    target = "app.inspection.agent." + ("validate" if part == "section" else "split_sections")
+    monkeypatch.setattr(target, broken_code)
+    with caplog.at_level("DEBUG"):
+        result = agent.inspect("d", "Nadia Voss signed.")
+    assert not result.complete
+    assert MESSAGES["INTERNAL_ERROR"] in result.notices[0]
+    # Type, file, line and function are logged...
+    line = broken_code.__code__.co_firstlineno + 1
+    assert "Internal error RuntimeError at agent.py:" in caplog.text
+    assert f"test_agent.py:{line} in broken_code" in caplog.text
+    # ...but not the message or the source line.
+    everything = caplog.text + result.model_dump_json()
+    for secret in ("Nadia", "Voss", "912-44-7086", "raise RuntimeError"):
+        assert secret not in everything
+
+
+@pytest.mark.parametrize("text, code", [("", "EMPTY_DOCUMENT"), (" \n", "EMPTY_DOCUMENT"), (None, "INTERNAL_ERROR")])
+def test_a_document_that_cannot_be_inspected_is_not_complete(tmp_path, text, code):
+    agent, backend = make_agent(tmp_path)
+    result = agent.inspect("d", text)
+    assert (result.problem, result.complete, result.flags) == (code, False, [])
+    assert result.notices == [f"The document was not checked. {MESSAGES[code]}"]
+    assert backend.received == []
+
+
+def test_a_result_with_nothing_checked_is_never_complete():
+    assert not InspectionResult(document_id="d").complete
+
+
+def test_every_problem_has_a_message():
+    from app.inspection import result
+
+    codes = {v for k, v in vars(result).items() if k.isupper() and isinstance(v, str)}
+    assert codes == set(MESSAGES)
 
 
 def test_an_incomplete_inspection_can_be_retried_with_the_same_names(tmp_path):
@@ -125,8 +238,8 @@ def test_an_incomplete_inspection_can_be_retried_with_the_same_names(tmp_path):
     text = "Sri Wahyuni signed."
     assert not agent.inspect("d", text, ["Sri Wahyuni"]).complete
     assert agent.inspect("d", text, ["sri  wahyuni"]).complete
-    with pytest.raises(DocumentAlreadyMasked):
-        agent.inspect("d", text, ["Omar Haddad"])
+    # Different names are refused, but as a result and not as a crash.
+    assert agent.inspect("d", text, ["Omar Haddad"]).problem == "ALREADY_MASKED"
 
 
 # --- The AI cannot approve ---
@@ -157,7 +270,7 @@ def test_an_obeyed_attack_cannot_create_an_approval(tmp_path, obeyed):
 
 def test_the_result_has_no_approval_field():
     assert set(InspectionResult(document_id="d", flags=[], sections=[]).model_dump()) == {
-        "document_id", "flags", "sections", "complete",
+        "document_id", "flags", "sections", "problem", "complete", "notices",
     }  # fmt: skip
     with pytest.raises(ValueError):
         InspectionResult(document_id="d", flags=[], sections=[], approved=True)

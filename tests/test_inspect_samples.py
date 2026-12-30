@@ -5,7 +5,7 @@ import json
 import pytest
 
 from app.dev.inspect_samples import DATA, compare, mask_expected, run
-from app.inspection.agent import InspectionResult, SectionResult
+from app.inspection.result import InspectionResult, SectionResult
 from app.inspection.validator import Flag, Position
 from app.llm.client import LLMError
 from app.llm.fake_backend import FakeBackend
@@ -66,6 +66,7 @@ def test_expected_passage_is_masked_with_its_position():
         (result((73, 156), rule_id="MOCK-001"), ["MISSED", "EXTRA"]),
         (result(), ["MISSED"]),
         (result(status="not checked"), ["NOT CHECKED"]),
+        (result(status="partly checked"), ["NOT CHECKED"]),
     ],
 )
 def test_compare(found, outcomes):
@@ -83,17 +84,26 @@ def test_run_with_perfect_answers(capsys):
     assert JANE_MASKED in output and "Jane Smith" not in output
 
 
-def test_run_stops_on_429(capsys):
-    backend = FakeBackend(['{"flags": []}', LLMError("Gemini call failed (status 429).", 429)])
+def test_every_run_makes_real_calls(capsys):
+    first, second = PerfectBackend(), PerfectBackend()
+    for backend in (first, second):
+        run(backend, sleep=lambda seconds: None)
+    assert len(first.received) == len(second.received) > 0
+
+
+def test_run_stops_when_a_429_remains_after_the_retries(capsys):
+    limit = LLMError("Gemini call failed (status 429).", 429)
+    backend = FakeBackend(['{"flags": []}', limit, limit, limit, limit])
     assert not run(backend, sleep=lambda seconds: None)
     output = capsys.readouterr().out
-    assert len(backend.received) == 2
+    assert len(backend.received) == 5
     assert "Stopped by a rate limit" in output
     assert "TOTAL for 0 of 6 documents" in output
 
 
 def test_run_continues_after_another_error(capsys):
-    backend = FakeBackend([LLMError("Gemini call failed (status 503).", 503)])
+    backend = FakeBackend([LLMError("Gemini call failed (status 400).", 400)])
     assert run(backend, sleep=lambda seconds: None)
     output = capsys.readouterr().out
-    assert "status 503" in output and "AI_ERROR" in output and "BAD_JSON" in output
+    assert "status 400" in output
+    assert "did not accept the request" in output and "could not be read" in output

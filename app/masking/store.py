@@ -16,6 +16,16 @@ from app.masking.masker import MaskedSpan, MaskResult, SavedValue
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "var" / "masking.db"
 
 
+def make_private_file(path: Path) -> None:
+    """Create the file as owner-only before SQLite opens it.
+
+    That way there is no moment when others can read it. chmod also covers an older file.
+    """
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
+    os.chmod(path, 0o600)
+
+
 class MappingNotFound(Exception):
     """No mapping is saved for this document."""
 
@@ -23,11 +33,7 @@ class MappingNotFound(Exception):
 class MappingStore:
     def __init__(self, path: Path = DEFAULT_PATH):
         self.path = Path(path)
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        # Create the file as owner-only before SQLite opens it, so there is no
-        # moment when others can read it. chmod also covers an older file.
-        os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
-        os.chmod(self.path, 0o600)
+        make_private_file(self.path)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS documents"

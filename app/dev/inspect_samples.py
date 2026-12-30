@@ -2,8 +2,9 @@
 
     python -m app.dev.inspect_samples
 
-This uses your API key and quota (about 10 calls). It prints masked text only, but it
-does print the sample file names.
+This uses your API key and quota: about 10 calls, or more if some are retried. There is
+no cache, so every call is real. It prints masked text only, but it does print the sample
+file names.
 """
 
 import json
@@ -17,11 +18,13 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from app.inspection.agent import InspectionAgent, InspectionResult
+from app.inspection.agent import InspectionAgent
+from app.inspection.result import RATE_LIMITED, InspectionResult
 from app.inspection.rules import AllRules, load_rules
 from app.inspection.validator import Flag, cover_whole, shift
 from app.llm.client import Backend, LLMError, MaskedLLMClient, Payload
 from app.llm.gemini_backend import GeminiBackend
+from app.llm.retry import RetryingBackend
 from app.masking.masker import MaskResult
 from app.masking.store import MappingStore
 
@@ -29,18 +32,15 @@ DATA = Path(__file__).resolve().parents[2] / "data"
 PAUSE_SECONDS = 7  # free limits differ per model, so check yours
 
 
-class RateLimited(Exception):
-    """The AI answered 429. Not an LLMError, so inspect() does not catch it."""
-
-
 class PacedBackend:
-    """Wait between calls, and stop the whole run on a 429."""
+    """Wait between calls, and show why a call failed."""
 
     def __init__(self, backend: Backend, pause: float, sleep: Callable[[float], None]):
         self._backend = backend
         self._pause = pause
         self._sleep = sleep
         self._called = False
+        self.model_id = backend.model_id
 
     def complete(self, payload: Payload) -> str:
         if self._called:
@@ -49,8 +49,6 @@ class PacedBackend:
         try:
             return self._backend.complete(payload)
         except LLMError as error:
-            if error.status == 429:
-                raise RateLimited from None
             print(f"  {error}")  # safe: these messages never contain document text
             raise
 
@@ -96,7 +94,7 @@ def compare(expected: list[Expected], result: InspectionResult) -> list[tuple[st
     rows = []
     for item in expected:
         failed = any(
-            s.status == "not checked" and s.start < item.end and s.end > item.start
+            s.status != "checked" and s.start < item.end and s.end > item.start
             for s in result.sections
         )
         if any(matches(item, flag) for flag in result.flags):
@@ -120,14 +118,14 @@ def run(backend: Backend, pause: float = PAUSE_SECONDS, sleep: Callable = time.s
     # A temporary database, so the run leaves no mapping behind.
     with tempfile.TemporaryDirectory() as folder:
         store = MappingStore(Path(folder) / "samples.db")
-        client = MaskedLLMClient(PacedBackend(backend, pause, sleep), store)
+        paced = PacedBackend(backend, pause, sleep)
+        client = MaskedLLMClient(RetryingBackend(paced, sleep), store)
         agent = InspectionAgent(client, store, AllRules(load_rules()))
         for path in paths:
             print(f"\n{path.name}")
             text = path.read_text(encoding="utf-8")
-            try:
-                result = agent.inspect(path.name, text)
-            except RateLimited:
+            result = agent.inspect(path.name, text)
+            if any(section.problem == RATE_LIMITED for section in result.sections):
                 print("  Stopped by a rate limit (429). This document is not counted.")
                 break
             finished += 1
@@ -135,10 +133,11 @@ def run(backend: Backend, pause: float = PAUSE_SECONDS, sleep: Callable = time.s
             for outcome, rule_id, passage in compare(expected, result):
                 totals[outcome] += 1
                 print(f"  {outcome:<11} {rule_id:<10} {passage}")
+            for notice in result.notices:
+                print(f"  {notice}")
             for section in result.sections:
                 if section.problem:
                     totals["FAILED SECTIONS"] += 1
-                    print(f"  Section {section.start}-{section.end} not checked: {section.problem}")
                 for code, count in section.discarded.items():
                     totals["DISCARDED"] += count
                     print(f"  DISCARDED   {count} x {code}")

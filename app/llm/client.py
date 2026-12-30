@@ -17,9 +17,17 @@ from app.masking.store import MappingNotFound, MappingStore
 class LLMError(Exception):
     """The AI call failed. The message never contains document text."""
 
-    def __init__(self, message: str, status: int | None = None):
+    def __init__(
+        self,
+        message: str,
+        status: int | None = None,
+        no_answer: bool = False,
+        retry_after: float | None = None,
+    ):
         super().__init__(message)
         self.status = status  # HTTP status, if there was one. 429 means "slow down".
+        self.no_answer = no_answer  # a timeout or a broken connection
+        self.retry_after = retry_after  # seconds the server asked us to wait
 
 
 class LeakBlocked(Exception):
@@ -40,6 +48,8 @@ class Payload:
 
 
 class Backend(Protocol):
+    model_id: str
+
     def complete(self, payload: Payload) -> str: ...
 
     def embed(self, payload: Payload) -> list[float]: ...
@@ -85,6 +95,10 @@ class MaskedLLMClient:
         self._store = store
         # Two sections masked at once could give one token to two different values.
         self._lock = Lock()
+
+    @property
+    def model_id(self) -> str:
+        return self._backend.model_id
 
     def mask_document(self, document_id: str, text: str, known_names: Iterable[str] = ()) -> str:
         """Mask and save a whole document. Call this before sending it in sections.
