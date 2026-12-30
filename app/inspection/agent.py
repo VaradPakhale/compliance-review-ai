@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from app.inspection.cache import InspectionCache, make_key
 from app.inspection.result import (
     AI_ERROR,
+    AI_NOT_SET_UP,
     AI_UNAVAILABLE,
     ALREADY_MASKED,
     BAD_FLAG,
@@ -25,7 +26,13 @@ from app.inspection.result import (
 from app.inspection.rules import Rule, RuleRetriever
 from app.inspection.sections import Section, split_sections
 from app.inspection.validator import AIFlag, Flag, validate
-from app.llm.client import DocumentAlreadyMasked, LeakBlocked, LLMError, MaskedLLMClient
+from app.llm.client import (
+    AINotSetUp,
+    DocumentAlreadyMasked,
+    LeakBlocked,
+    LLMError,
+    MaskedLLMClient,
+)
 from app.llm.retry import is_temporary
 from app.masking.masker import MaskedSpan
 from app.masking.store import MappingStore
@@ -90,6 +97,8 @@ def parse_reply(reply: str) -> tuple[list[AIFlag], int]:
 
 
 def problem_code(error: LLMError) -> str:
+    if isinstance(error, AINotSetUp):
+        return AI_NOT_SET_UP
     if error.status == 429:
         return RATE_LIMITED
     return AI_UNAVAILABLE if is_temporary(error) else AI_ERROR

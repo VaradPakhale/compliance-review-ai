@@ -12,7 +12,7 @@ import httpx2
 from google import genai
 from google.genai import types
 
-from app.llm.client import LLMError, Payload
+from app.llm.client import AINotSetUp, LLMError, Payload
 
 DEFAULT_EMBED_MODEL = "gemini-embedding-2"
 TIMEOUT_MS = 60_000
@@ -21,7 +21,7 @@ TIMEOUT_MS = 60_000
 def required_env(name: str) -> str:
     value = os.environ.get(name)
     if not value:
-        raise LLMError(f"{name} is not set.")
+        raise AINotSetUp(f"{name} is not set.")
     return value
 
 

@@ -30,6 +30,10 @@ class LLMError(Exception):
         self.retry_after = retry_after  # seconds the server asked us to wait
 
 
+class AINotSetUp(LLMError):
+    """A setting is missing, such as the API key."""
+
+
 class LeakBlocked(Exception):
     """The final guard found a raw value, so nothing was sent."""
 

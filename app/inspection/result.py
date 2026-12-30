@@ -9,6 +9,7 @@ from app.inspection.validator import Flag
 RATE_LIMITED = "RATE_LIMITED"
 AI_UNAVAILABLE = "AI_UNAVAILABLE"
 AI_ERROR = "AI_ERROR"
+AI_NOT_SET_UP = "AI_NOT_SET_UP"
 BAD_JSON = "BAD_JSON"
 BAD_FLAG = "BAD_FLAG"
 LEAK_BLOCKED = "LEAK_BLOCKED"
@@ -22,6 +23,7 @@ MESSAGES = {
     AI_UNAVAILABLE: "The AI service is not available right now. Try again later.",
     AI_ERROR: "The AI service did not accept the request or gave no answer. "
     "If this happens again, contact support.",
+    AI_NOT_SET_UP: "The AI service is not set up in this app. Contact support.",
     BAD_JSON: "The AI's answer could not be read. Try again.",
     BAD_FLAG: "Part of the AI's answer could not be read, so a violation may be missing. "
     "Try again.",
