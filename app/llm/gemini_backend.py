@@ -68,6 +68,7 @@ class GeminiBackend:
             return call()
         except Exception as error:
             code = getattr(error, "code", None)
-            reason = f"status {code}" if isinstance(code, int) else type(error).__name__
+            status = code if isinstance(code, int) else None
+            reason = f"status {status}" if status is not None else type(error).__name__
         # Raised outside "except" so the original error is not attached to ours.
-        raise LLMError(f"Gemini call failed ({reason}).")
+        raise LLMError(f"Gemini call failed ({reason}).", status)

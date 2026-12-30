@@ -9,13 +9,17 @@ from dataclasses import dataclass, field, replace
 from threading import Lock
 from typing import Any, Protocol
 
-from app.masking.detector import find_value
+from app.masking.detector import clean_known_names, find_value
 from app.masking.masker import MaskResult, mask_text, restore_text
 from app.masking.store import MappingNotFound, MappingStore
 
 
 class LLMError(Exception):
     """The AI call failed. The message never contains document text."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status  # HTTP status, if there was one. 429 means "slow down".
 
 
 class LeakBlocked(Exception):
@@ -66,6 +70,15 @@ def check_for_leaks(payload: Payload, saved: MaskResult) -> None:
                     raise LeakBlocked(f"Call blocked: {kind} in {place}")
 
 
+def same_names(given: list[str], saved: list[str]) -> bool:
+    """Compare name lists, ignoring order, case, titles and extra spaces."""
+
+    def keys(names: list[str]) -> set[str]:
+        return {name.lower() for name in clean_known_names(names)}
+
+    return keys(given) == keys(saved)
+
+
 class MaskedLLMClient:
     def __init__(self, backend: Backend, store: MappingStore):
         self._backend = backend
@@ -74,13 +87,17 @@ class MaskedLLMClient:
         self._lock = Lock()
 
     def mask_document(self, document_id: str, text: str, known_names: Iterable[str] = ()) -> str:
-        """Mask and save a whole document. Call this before sending it in sections."""
+        """Mask and save a whole document. Call this before sending it in sections.
+
+        Calling it again is fine with the same text, and either no names or the same ones.
+        """
         known_names = list(known_names)
         with self._lock:
             saved = self._load(document_id)
             if saved is None:
                 return self._mask_first(document_id, text, known_names).masked_text
-            if known_names or restore_text(saved.masked_text, saved.spans) != text:
+            new_names = known_names and not same_names(known_names, saved.known_names)
+            if new_names or restore_text(saved.masked_text, saved.spans) != text:
                 raise DocumentAlreadyMasked(
                     "This document is already masked. Use a new document_id for new text or names."
                 )

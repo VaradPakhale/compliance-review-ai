@@ -138,6 +138,7 @@ def test_errors_and_logs_hide_what_the_server_said(gateway, server, caplog, stat
                 call()
             logging.getLogger("app").error("failed", exc_info=error.value)
             assert str(error.value) == f"Gemini call failed (status {status})."
+            assert error.value.status == status
             assert error.value.__context__ is None and error.value.__cause__ is None
     assert "failed" in caplog.text
     assert "Voss" not in caplog.text and "912-44-7086" not in caplog.text

@@ -1,0 +1,99 @@
+"""The sample runner, with the fake backend and no real waiting."""
+
+import json
+
+import pytest
+
+from app.dev.inspect_samples import DATA, compare, mask_expected, run
+from app.inspection.agent import InspectionResult, SectionResult
+from app.inspection.validator import Flag, Position
+from app.llm.client import LLMError
+from app.llm.fake_backend import FakeBackend
+from app.masking.masker import mask_text
+
+JANE_TEXT = (DATA / "documents" / "investment_agreement_jane_smith.txt").read_text(encoding="utf-8")
+JANE_MASKED = "We guarantee [CLIENT_1] an 18% annual return on investment without any market risk."
+
+
+class PerfectBackend(FakeBackend):
+    """Flag exactly the answer-key passages that are in the text it receives."""
+
+    def complete(self, payload):
+        self.received.append(payload)
+        answers = json.loads((DATA / "expected.json").read_text(encoding="utf-8"))
+        flags = [
+            {**v, "passage": passage, "reason": "x", "severity": "LOW"}
+            for answer in answers.values()
+            for v in answer["violations"]
+            if (passage := v["passage"].replace("Jane Smith", "[CLIENT_1]")) in payload.text
+        ]
+        return json.dumps({"flags": flags})
+
+
+def expected_jane():
+    return mask_expected(
+        json.loads((DATA / "expected.json").read_text(encoding="utf-8"))[
+            "investment_agreement_jane_smith.txt"
+        ]["violations"],
+        JANE_TEXT,
+        mask_text(JANE_TEXT),
+    )
+
+
+def result(*places, rule_id="FINRA-2210", status="checked"):
+    flags = [
+        Flag(
+            rule_id=rule_id, severity="HIGH", reason="x", passage="some words",
+            positions=(Position(masked_start=a, masked_end=b, original_start=a, original_end=b),),
+        )
+        for a, b in places
+    ]  # fmt: skip
+    section = SectionResult(start=0, end=156, status=status)
+    return InspectionResult(document_id="d", flags=flags, sections=[section])
+
+
+def test_expected_passage_is_masked_with_its_position():
+    [item] = expected_jane()
+    assert (item.start, item.end, item.passage) == (73, 156, JANE_MASKED)
+
+
+@pytest.mark.parametrize(
+    "found, outcomes",
+    [
+        (result((100, 120)), ["FOUND"]),
+        (result((150, 160), (73, 80)), ["FOUND"]),
+        (result((60, 73)), ["MISSED", "EXTRA"]),  # touching is not overlapping
+        (result((73, 156), rule_id="MOCK-001"), ["MISSED", "EXTRA"]),
+        (result(), ["MISSED"]),
+        (result(status="not checked"), ["NOT CHECKED"]),
+    ],
+)
+def test_compare(found, outcomes):
+    assert [row[0] for row in compare(expected_jane(), found)] == outcomes
+
+
+def test_run_with_perfect_answers(capsys):
+    backend, waits = PerfectBackend(), []
+    assert run(backend, pause=7, sleep=waits.append)
+    output = capsys.readouterr().out
+    assert "TOTAL for 6 of 6 documents" in output
+    assert "FOUND           7" in output
+    assert "MISSED          0" in output and "EXTRA           0" in output
+    assert waits == [7] * (len(backend.received) - 1)  # a pause between calls only
+    assert JANE_MASKED in output and "Jane Smith" not in output
+
+
+def test_run_stops_on_429(capsys):
+    backend = FakeBackend(['{"flags": []}', LLMError("Gemini call failed (status 429).", 429)])
+    assert not run(backend, sleep=lambda seconds: None)
+    output = capsys.readouterr().out
+    assert len(backend.received) == 2
+    assert "Stopped by a rate limit" in output
+    assert "TOTAL for 0 of 6 documents" in output
+
+
+def test_run_continues_after_another_error(capsys):
+    backend = FakeBackend([LLMError("Gemini call failed (status 503).", 503)])
+    assert run(backend, sleep=lambda seconds: None)
+    output = capsys.readouterr().out
+    assert "status 503" in output and "AI_ERROR" in output and "BAD_JSON" in output

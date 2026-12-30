@@ -64,6 +64,27 @@ def test_same_document_can_be_masked_again_but_changed_text_cannot(gateway):
         gateway.mask_document("d", "Omar Haddad signed.")
 
 
+def test_repeat_masking_accepts_only_the_same_known_names(gateway):
+    text = "Sri Wahyuni met Nadia Voss."
+    names = ["Sri Wahyuni", "Nadia Voss"]
+    first = gateway.mask_document("d", text, names)
+    # Order, case and extra spaces do not matter.
+    assert gateway.mask_document("d", text, ["nadia  voss ", " SRI Wahyuni"]) == first
+    assert gateway.mask_document("d", text) == first
+    for other in (["Sri Wahyuni"], [*names, "Omar Haddad"], ["Sri Wahyuni", "Nadia Vos"]):
+        with pytest.raises(DocumentAlreadyMasked):
+            gateway.mask_document("d", text, other)
+    # The same names do not allow a different text.
+    with pytest.raises(DocumentAlreadyMasked):
+        gateway.mask_document("d", text + " Bye.", names)
+
+
+def test_names_cannot_be_added_to_a_document_masked_without_them(gateway):
+    gateway.mask_document("d", "Sri Wahyuni signed.")
+    with pytest.raises(DocumentAlreadyMasked):
+        gateway.mask_document("d", "Sri Wahyuni signed.", ["Sri Wahyuni"])
+
+
 # --- Sections and tokens ---
 
 
