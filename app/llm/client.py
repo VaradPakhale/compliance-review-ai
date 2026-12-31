@@ -5,13 +5,16 @@ then hands it to a backend. Callers pass raw text and cannot switch masking off.
 """
 
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from threading import Lock
 from typing import Any, Protocol
 
 from app.masking.detector import clean_known_names, find_value
 from app.masking.masker import MaskResult, mask_text, restore_text
 from app.masking.store import MappingNotFound, MappingStore
+
+# Texts per embedding request. Google's docs give no limit, so this is a careful choice.
+MAX_EMBED_TEXTS = 100
 
 
 class LLMError(Exception):
@@ -51,12 +54,21 @@ class Payload:
     response_schema: dict[str, Any] | None = field(default=None, repr=False)
 
 
+@dataclass(frozen=True)
+class EmbedPayload:
+    """Texts that each get their own embedding. The task is put in front of every text."""
+
+    texts: tuple[str, ...] = field(repr=False)
+    task: str = ""
+
+
 class Backend(Protocol):
     model_id: str
+    embed_model_id: str
 
     def complete(self, payload: Payload) -> str: ...
 
-    def embed(self, payload: Payload) -> list[float]: ...
+    def embed(self, payload: EmbedPayload) -> list[list[float]]: ...
 
 
 def all_strings(value: Any) -> Iterator[str]:
@@ -72,11 +84,14 @@ def all_strings(value: Any) -> Iterator[str]:
         yield str(value)
 
 
-def check_for_leaks(payload: Payload, saved: MaskResult) -> None:
-    """Raise LeakBlocked if any raw value of this document is in the payload."""
+def check_for_leaks(payload: Payload | EmbedPayload, saved: MaskResult) -> None:
+    """Raise LeakBlocked if any raw value of this document is in the payload.
+
+    It reads every field there is, so a new field can never be forgotten here.
+    """
     raw_values = {(v.type, v.value) for v in saved.values}
     raw_values |= {("PERSON", name) for name in saved.known_names}
-    for place in ("text", "instructions", "response_schema"):
+    for place in (f.name for f in fields(payload)):
         for string in all_strings(getattr(payload, place)):
             for kind, value in raw_values:
                 if find_value(string, kind, value):
@@ -104,6 +119,10 @@ class MaskedLLMClient:
     def model_id(self) -> str:
         return self._backend.model_id
 
+    @property
+    def embed_model_id(self) -> str:
+        return self._backend.embed_model_id
+
     def mask_document(self, document_id: str, text: str, known_names: Iterable[str] = ()) -> str:
         """Mask and save a whole document. Call this before sending it in sections.
 
@@ -125,28 +144,51 @@ class MaskedLLMClient:
         self,
         document_id: str,
         instructions: str,
-        text: str,
+        text: str | list[str],
         response_schema: Any = None,
         known_names: Iterable[str] = (),
     ) -> str:
         """Send text with instructions and return the AI reply, still masked.
 
+        text can also be a list of passages from a document that is already masked.
         response_schema is a JSON schema dict or a Pydantic model class.
         """
         if hasattr(response_schema, "model_json_schema"):
             response_schema = response_schema.model_json_schema()
-        masked, saved = self._mask(document_id, text, known_names)
+        if isinstance(text, str):
+            masked, saved = self._mask(document_id, text, known_names)
+        else:
+            # Joined only after masking: masking the joined text could change the passages.
+            passages, saved = self._mask_all(document_id, text)
+            masked = "\n\n".join(passages)
         payload = Payload(masked, instructions, response_schema)
         check_for_leaks(payload, saved)
         return self._backend.complete(payload)
 
     def embed(
-        self, document_id: str, text: str, known_names: Iterable[str] = ()
-    ) -> list[float]:
-        masked, saved = self._mask(document_id, text, known_names)
-        payload = Payload(masked)
-        check_for_leaks(payload, saved)
-        return self._backend.embed(payload)
+        self, document_id: str, passages: list[str], our_texts: Iterable[str] = (), task: str = ""
+    ) -> list[list[float]]:
+        """Return one embedding for each passage, then one for each of our_texts.
+
+        our_texts are written by us, like instructions. They are not masked, but the
+        leak check still reads them.
+        """
+        masked, saved = self._mask_all(document_id, passages)
+        texts = (*masked, *our_texts)
+        payloads = [
+            EmbedPayload(texts[i : i + MAX_EMBED_TEXTS], task)
+            for i in range(0, len(texts), MAX_EMBED_TEXTS)
+        ]
+        for payload in payloads:  # check everything before sending anything
+            check_for_leaks(payload, saved)
+        embeddings: list[list[float]] = []
+        for payload in payloads:
+            answer = self._backend.embed(payload)
+            # With one missing, every later text would get the embedding of another text.
+            if len(answer) != len(payload.texts) or not all(answer):
+                raise LLMError("The number of embeddings does not match the number of texts.")
+            embeddings += answer
+        return embeddings
 
     def _load(self, document_id: str) -> MaskResult | None:
         try:
@@ -160,6 +202,13 @@ class MaskedLLMClient:
         result = mask_text(text, known_names)
         self._store.save(document_id, result)
         return result
+
+    def _mask_all(self, document_id: str, texts: list[str]) -> tuple[list[str], MaskResult]:
+        """Mask each text on its own. The last result knows every value found so far."""
+        if not texts:
+            raise ValueError("There is no text to send.")
+        results = [self._mask(document_id, text, ()) for text in texts]
+        return [masked for masked, _ in results], results[-1][1]
 
     def _mask(
         self, document_id: str, text: str, known_names: Iterable[str]

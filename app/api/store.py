@@ -13,6 +13,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from app.absence.result import NO_DOCUMENT_TYPE, DisclosureResult
 from app.inspection.result import InspectionResult
 from app.inspection.rules import Rule
 from app.masking.store import make_private_file
@@ -25,6 +26,12 @@ class Analysis(BaseModel):
 
     result: InspectionResult
     rules: list[Rule]
+    # An analysis saved before this field existed did not check any disclosures.
+    disclosures: DisclosureResult = DisclosureResult(problem=NO_DOCUMENT_TYPE)
+
+    @property
+    def complete(self) -> bool:
+        return self.result.complete and self.disclosures.checked
 
 
 @dataclass(frozen=True)
@@ -32,6 +39,7 @@ class Record:
     document_id: str
     filename: str = field(repr=False)
     uploaded_at: str
+    document_type: str | None  # None if it was added before document types existed
     analysis: Analysis | None = field(repr=False)
     analysed_at: str | None
     decision: str | None  # "approved" or "rejected"
@@ -67,8 +75,13 @@ class ReviewStore:
             " document_id TEXT PRIMARY KEY, filename TEXT NOT NULL, uploaded_at TEXT NOT NULL,"
             " analysis TEXT, analysed_at TEXT,"
             " decision TEXT CHECK (decision IN ('approved', 'rejected')),"
-            " officer TEXT, note TEXT, analysis_was_complete INTEGER, decided_at TEXT)"
+            " officer TEXT, note TEXT, analysis_was_complete INTEGER, decided_at TEXT,"
+            " document_type TEXT)"
         )
+        # A file made before document types existed. Its documents get no type.
+        columns, _ = self._run("PRAGMA table_info(documents)")
+        if "document_type" not in {column["name"] for column in columns}:
+            self._run("ALTER TABLE documents ADD COLUMN document_type TEXT")
 
     def _run(self, sql: str, values: tuple = ()) -> tuple[list[sqlite3.Row], int]:
         """Return (rows, number of changed rows)."""
@@ -77,10 +90,11 @@ class ReviewStore:
             cursor = db.execute(sql, values)
             return cursor.fetchall(), cursor.rowcount
 
-    def add(self, document_id: str, filename: str) -> None:
+    def add(self, document_id: str, filename: str, document_type: str) -> None:
         self._run(
-            "INSERT INTO documents (document_id, filename, uploaded_at) VALUES (?, ?, ?)",
-            (document_id, filename, now()),
+            "INSERT INTO documents (document_id, filename, uploaded_at, document_type)"
+            " VALUES (?, ?, ?, ?)",
+            (document_id, filename, now(), document_type),
         )
 
     def get(self, document_id: str) -> Record | None:

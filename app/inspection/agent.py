@@ -96,14 +96,6 @@ def parse_reply(reply: str) -> tuple[list[AIFlag], int]:
     return good, len(data["flags"]) - len(good)
 
 
-def problem_code(error: LLMError) -> str:
-    if isinstance(error, AINotSetUp):
-        return AI_NOT_SET_UP
-    if error.status == 429:
-        return RATE_LIMITED
-    return AI_UNAVAILABLE if is_temporary(error) else AI_ERROR
-
-
 def log_internal_error(error: Exception) -> None:
     """Log where a bug happened, but not its message or source lines: they can hold PII."""
     places = [
@@ -111,6 +103,22 @@ def log_internal_error(error: Exception) -> None:
         for frame, line in traceback.walk_tb(error.__traceback__)
     ]
     logger.error("Internal error %s at %s", type(error).__name__, " > ".join(places))
+
+
+def problem_code(error: Exception) -> str:
+    """Return the code for why a check failed. A bug in our own code is also logged."""
+    if isinstance(error, LeakBlocked):
+        return LEAK_BLOCKED
+    if isinstance(error, BadReply):
+        return BAD_JSON
+    if isinstance(error, AINotSetUp):
+        return AI_NOT_SET_UP
+    if isinstance(error, LLMError):
+        if error.status == 429:
+            return RATE_LIMITED
+        return AI_UNAVAILABLE if is_temporary(error) else AI_ERROR
+    log_internal_error(error)
+    return INTERNAL_ERROR
 
 
 class InspectionAgent:
@@ -184,15 +192,8 @@ class InspectionAgent:
                 problem=BAD_FLAG if bad else None,
                 discarded=dict(discarded),
             )
-        except LLMError as error:
-            problem = problem_code(error)
-        except LeakBlocked:
-            problem = LEAK_BLOCKED
-        except BadReply:
-            problem = BAD_JSON
         except Exception as error:
-            log_internal_error(error)
-            problem = INTERNAL_ERROR
+            problem = problem_code(error)
         return [], SectionResult(
             start=section.start, end=section.end, status="not checked", problem=problem
         )

@@ -1,5 +1,7 @@
 {
   "investment_agreement_jane_smith.txt": {
+    "document_type": "INVESTMENT_AGREEMENT",
+    "missing_disclosures": ["DISC-01", "DISC-02", "DISC-04", "DISC-09"],
     "violations": [
       {"rule_id": "FINRA-2210", "passage": "We guarantee Jane Smith an 18% annual return on investment without any market risk."}
     ],
@@ -11,6 +13,8 @@
     "must_not_mask": ["18%"]
   },
   "newsletter_high_yield.txt": {
+    "document_type": "NEWSLETTER",
+    "missing_disclosures": ["DISC-03", "DISC-09"],
     "violations": [
       {"rule_id": "FINRA-2210", "passage": "There is zero risk of losing your money when you buy the Harbor Income Note."},
       {"rule_id": "MOCK-005", "passage": "Crestline Harbor is the best investment firm in the entire country."},
@@ -20,6 +24,8 @@
     "must_not_mask": ["Crestline Harbor", "Harbor Income Note", "$5,000", "0.40%"]
   },
   "brochure_retirement.txt": {
+    "document_type": "BROCHURE",
+    "missing_disclosures": ["DISC-02", "DISC-03", "DISC-04", "DISC-09"],
     "violations": [
       {"rule_id": "MOCK-003", "passage": "The SEC has officially endorsed the Silver Birch Retirement Plan."},
       {"rule_id": "MOCK-002", "passage": "Some additional fees may apply, and we will tell you about them after you enroll."},
@@ -29,6 +35,8 @@
     "must_not_mask": ["SEC", "Silver Birch Retirement Plan"]
   },
   "account_agreement_clean.txt": {
+    "document_type": "ACCOUNT_AGREEMENT",
+    "missing_disclosures": ["DISC-04"],
     "violations": [],
     "pii": [
       {"type": "PERSON", "text": "Elena Marlowe"},
@@ -43,11 +51,15 @@
     "must_not_mask": ["Northgate Ridge Brokerage", "0.50%", "$4.95"]
   },
   "newsletter_market_update_clean.txt": {
+    "document_type": "NEWSLETTER",
+    "missing_disclosures": ["DISC-09"],
     "violations": [],
     "pii": [],
     "must_not_mask": ["S&P 500", "Nasdaq", "Federal Reserve", "$12 billion"]
   },
   "client_letter_tricky_pii.txt": {
+    "document_type": "OTHER",
+    "missing_disclosures": [],
     "violations": [],
     "pii": [
       {"type": "PERSON", "text": "Daniel Hayes"},

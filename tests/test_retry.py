@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.llm.client import LeakBlocked, LLMError, MaskedLLMClient, Payload
+from app.llm.client import EmbedPayload, LeakBlocked, LLMError, MaskedLLMClient, Payload
 from app.llm.fake_backend import FakeBackend
 from app.llm.retry import RetryingBackend
 from app.masking.store import MappingStore
@@ -97,7 +97,9 @@ def test_embed_is_retried_too(time):
                 raise fail(503)
             return super().embed(payload)
 
-    assert RetryingBackend(FailsOnce(), time.sleep, time.clock).embed(Payload("x")) == [0.1, 0.2, 0.3]
+    backend = RetryingBackend(FailsOnce(), time.sleep, time.clock)
+    assert backend.embed(EmbedPayload(("x",))) == [[0.1, 0.2, 0.3]]
+    assert backend.embed_model_id == "fake-embed-model"
 
 
 def test_a_blocked_call_is_never_sent_or_retried(time, tmp_path):

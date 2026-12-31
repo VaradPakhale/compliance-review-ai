@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
+from app.absence.disclosures import load_disclosures
+from app.absence.engine import AbsenceEngine
 from app.llm.client import LLMError, MaskedLLMClient, Payload, all_strings
 from app.llm.gemini_backend import GeminiBackend
 from app.masking.store import MappingStore
@@ -33,6 +35,7 @@ class LocalGemini:
         self.headers: dict[str, str] = {}
         self.error_details: list = []
         self.hang_up = False
+        self.drop_embeddings = 0
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -46,7 +49,8 @@ class LocalGemini:
                     error = {"code": outer.status, "message": ERROR_TEXT}
                     reply = {"error": {**error, "details": outer.error_details}}
                 elif "mbed" in self.path:
-                    reply = {"embeddings": [{"values": [0.5, 0.25]}]}
+                    count = len(json.loads(body)["requests"]) - outer.drop_embeddings
+                    reply = {"embeddings": [{"values": [0.5, 0.25]}] * count}
                 else:
                     part = {"text": "[CLIENT_1] ok"}
                     reply = {"candidates": [{"content": {"role": "model", "parts": [part]}}]}
@@ -102,19 +106,49 @@ def test_no_pii_in_any_request(gateway, server, caplog, name):
     with caplog.at_level(logging.DEBUG):
         # The file name can contain a client's name, so it must not be sent either.
         assert gateway.complete(name, "Check this.", text, Answer) == "[CLIENT_1] ok"
-        assert gateway.embed(name, text) == [0.5, 0.25]
-        for paragraph in text.split("\n\n"):  # raw sections too
+        assert gateway.embed(name, [text]) == [[0.5, 0.25]]
+        paragraphs = text.split("\n\n")  # raw sections too
+        for paragraph in paragraphs:
             gateway.complete(name, "Check this.", paragraph)
-            gateway.embed(name, paragraph)
+        assert len(gateway.embed(name, paragraphs)) == len(paragraphs)
 
-    assert len(server.requests) == 2 + 2 * len(text.split("\n\n"))
+    assert len(server.requests) == 3 + len(paragraphs)
     assert leaks(server.requests, [*pii_in(name), name]) == []
     assert [v for v in pii_in(name) if v in caplog.text] == []
 
 
+@pytest.mark.parametrize("name", [n for n in EXPECTED if EXPECTED[n]["document_type"] != "OTHER"])
+def test_no_pii_in_the_disclosure_requests(gateway, server, tmp_path, caplog, name):
+    text = (DATA / "documents" / name).read_text(encoding="utf-8")
+    engine = AbsenceEngine(gateway, MappingStore(tmp_path / "masking.db"), load_disclosures())
+    with caplog.at_level(logging.DEBUG):
+        gateway.mask_document(name, text)
+        engine.check(name, EXPECTED[name]["document_type"])
+    # One embedding request, then one question that is repeated once for an unreadable reply.
+    kinds = [path.rsplit(":", 1)[1] for path, _, _ in server.requests]
+    assert kinds == ["batchEmbedContents", "generateContent", "generateContent"]
+    assert leaks(server.requests, [*pii_in(name), name]) == []
+    assert [v for v in pii_in(name) if v in caplog.text] == []
+
+
+def test_each_text_gets_its_own_embedding_in_one_request(gateway, server):
+    """A plain list of strings would give one embedding for all texts together."""
+    assert len(gateway.embed("d", ["One.", "Two."], ["Three."], "task: x | query: ")) == 3
+    [(path, _, body)] = server.requests
+    assert path.endswith("/models/gemini-embedding-2:batchEmbedContents")
+    parts = [r["content"]["parts"] for r in json.loads(body)["requests"]]
+    assert parts == [[{"text": f"task: x | query: {t}"}] for t in ("One.", "Two.", "Three.")]
+
+
+def test_a_missing_embedding_is_noticed(gateway, server):
+    server.drop_embeddings = 1
+    with pytest.raises(LLMError, match="does not match"):
+        gateway.embed("d", ["One.", "Two."])
+
+
 def test_request_has_the_masked_text_instructions_schema_and_models(gateway, server):
     gateway.complete("d", "Check this.", "Nadia Voss signed.", Answer)
-    gateway.embed("d", "Nadia Voss signed.")
+    gateway.embed("d", ["Nadia Voss signed."])
     (path, _, body), (embed_path, _, embed_body) = server.requests
     sent = json.loads(body)
     assert path.endswith("/models/fake-model:generateContent")
@@ -141,7 +175,7 @@ def test_errors_and_logs_hide_what_the_server_said(gateway, server, caplog, stat
     server.status = status
     # In a variable, because tracebacks print the source line of each call.
     text = "Nadia Voss, SSN: 912-44-7086"
-    calls = [lambda: gateway.complete("d", "", text), lambda: gateway.embed("d", text)]
+    calls = [lambda: gateway.complete("d", "", text), lambda: gateway.embed("d", [text])]
     with caplog.at_level(logging.DEBUG):
         for call in calls:
             with pytest.raises(LLMError) as error:

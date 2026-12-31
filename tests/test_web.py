@@ -2,10 +2,12 @@
 
 import re
 from html.parser import HTMLParser
+from typing import get_args
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.absence.disclosures import DocumentType
 from app.api.app import WEB, create_app
 from app.llm.fake_backend import FakeBackend
 
@@ -90,10 +92,29 @@ def test_every_field_has_a_label_and_is_not_remembered():
     tags = Tags().tags
     labels = {attrs.get("for") for tag, attrs in tags if tag == "label"}
     for tag, attrs in tags:
-        if tag in ("input", "textarea"):
+        if tag in ("input", "textarea", "select"):
             assert attrs["id"] in labels
             if attrs.get("type", "text") == "text":
                 assert attrs["autocomplete"] == "off"
+
+
+def test_the_page_offers_every_document_type():
+    values = [attrs["value"] for tag, attrs in Tags().tags if tag == "option"]
+    assert values == ["", *get_args(DocumentType)]  # empty first, so the officer must choose
+    names = FILES["app.js"].split("TYPE_NAMES = {")[1].split("}")[0]
+    assert re.findall(r"(\w+):", names) == values[1:]
+
+
+def test_missing_disclosures_have_their_own_yellow_cards():
+    ids = {attrs.get("id") for _, attrs in Tags().tags}
+    assert {"flags", "cards", "missing", "missing-cards", "found-list"} <= ids
+    assert re.search(r"\.card\.missing \{ background: #fff3c4", FILES["style.css"])
+    card = FILES["app.js"].split("function makeMissingCard")[1].split("\n}")[0]
+    for field in ("severity", "title", "message", "closest_text", "distance"):
+        assert f"flag.{field}" in card
+    # The score is explained, with its trap.
+    text = " ".join(FILES["index.html"].split())
+    assert "0 means the same meaning" in text and "says the opposite can also be close" in text
 
 
 def test_every_id_used_by_the_script_exists():

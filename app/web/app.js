@@ -29,6 +29,14 @@ function setText(id, text) {
 /** True if the mouse was selecting text to copy, not clicking. A key press has detail 0. */
 const isSelecting = (event) => event.detail > 0 && !getSelection().isCollapsed;
 
+const TYPE_NAMES = {
+  INVESTMENT_AGREEMENT: "investment agreement",
+  ACCOUNT_AGREEMENT: "account agreement",
+  NEWSLETTER: "newsletter",
+  BROCHURE: "brochure",
+  OTHER: "other",
+};
+
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
 const showTime = (iso) =>
@@ -102,8 +110,9 @@ function makeRow(item) {
   row.append(
     name,
     status,
-    make("td", "", analysing.has(item.document_id) ? "Analysing..." : capital(item.analysis)),
+    make("td", "", analysing.has(item.document_id) ? "Analysing..." : capital(item.analysis_text)),
     make("td", "", item.number_of_flags ?? "Not known"),
+    make("td", "", item.number_of_missing_disclosures ?? "Not known"),
     make("td", "", showTime(item.uploaded_at)),
   );
   return row;
@@ -140,13 +149,19 @@ async function upload(event) {
     $("file").focus();
     return;
   }
+  const type = $("type").value;
+  if (!type) {
+    setText("message", "Choose the document type first.");
+    $("type").focus();
+    return;
+  }
   uploading = true;
   $("upload-button").disabled = true;
   $("upload-progress").textContent =
     "Uploading and hiding client details. A long document can take about 10 seconds.";
   try {
     const names = $("names").value.split("\n").map((n) => n.trim()).filter(Boolean);
-    const added = await api.upload(file.name, await readText(file), names);
+    const added = await api.upload(file.name, await readText(file), type, names);
     $("upload-form").reset();
     if (openId()) return; // the officer has opened another document meanwhile
     location.hash = added.document_id;
@@ -181,13 +196,15 @@ function showReview(data) {
   $("review-title").textContent = data.filename;
   setText(
     "review-meta",
-    `Status: ${data.status}. Analysis: ${data.analysis}. Uploaded ${showTime(data.uploaded_at)}.`,
+    `Status: ${data.status}. Analysis: ${data.analysis_text}. ` +
+      `Type: ${TYPE_NAMES[data.document_type] ?? "not set"}. Uploaded ${showTime(data.uploaded_at)}.`,
   );
   $("summary").textContent = data.summary;
   $("document").replaceChildren(...data.segments.flatMap(makeSegment));
   $("flags").hidden = data.flags.length === 0;
   $("cards").replaceChildren(...data.flags.map(makeCard));
   showWarning(data.sections_to_read);
+  showDisclosures(data.disclosures);
   showDecision(data.decision);
   $("review-body").hidden = false;
   if (justOpened) $("document").scrollTop = 0; // else it stays where the last document was
@@ -295,6 +312,43 @@ function showWarning(sections) {
   );
 }
 
+/** disclosures is null if the document has not been analysed. */
+function showDisclosures(disclosures) {
+  $("disclosures").hidden = !disclosures;
+  if (!disclosures) return;
+  const { checked, message, missing, found, not_checked } = disclosures;
+  $("disclosures-unchecked").hidden = checked;
+  $("disclosures-message").textContent = checked ? "" : message;
+  $("disclosures-to-check").replaceChildren(
+    ...not_checked.map((d) => make("li", "", `${d.disclosure_id}: ${d.title}`)),
+  );
+  setText("disclosures-none", checked ? message : "");
+  $("missing").hidden = missing.length === 0;
+  $("missing-cards").replaceChildren(...missing.map(makeMissingCard));
+  $("found").hidden = found.length === 0;
+  $("found-list").replaceChildren(
+    ...found.map((d) => {
+      const item = make("li");
+      item.append(make("p", "", `${d.disclosure_id}: ${d.title}`), make("blockquote", "", d.quote));
+      return item;
+    }),
+  );
+}
+
+function makeMissingCard(flag) {
+  const card = make("li", "card missing");
+  card.append(
+    make("p", `severity ${flag.severity.toLowerCase()}`, `Severity: ${flag.severity}`),
+    make("h3", "", `${flag.disclosure_id}: ${flag.title}`),
+    make("p", "", flag.message),
+    make("p", "help", `Required: ${flag.description}`),
+    make("p", "help", `Example wording: “${flag.example}”`),
+    make("p", "label", `Closest text found (distance ${flag.distance.toFixed(2)})`),
+    make("blockquote", "", flag.closest_text),
+  );
+  return card;
+}
+
 // --- Analysis ---
 
 /** Show, hide and disable the buttons to fit the document and what is running. */
@@ -322,7 +376,7 @@ async function analyze(fresh) {
   if (fresh) {
     const yes = await ask(
       "Redo the full analysis?",
-      "The AI will check every section again. The new result replaces the flags on screen, " +
+      "The AI will check everything again. The new result replaces the flags on screen, " +
         "even if the AI fails this time.",
       "Redo full analysis",
     );

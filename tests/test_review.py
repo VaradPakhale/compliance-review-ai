@@ -2,7 +2,14 @@
 
 import pytest
 
-from app.api.review import analysis_state, build_segments, sections_to_read, summarize
+from app.absence.result import DisclosureResult
+from app.api.review import (
+    analysis_state,
+    analysis_text,
+    build_segments,
+    sections_to_read,
+    summarize,
+)
 from app.api.store import Analysis
 from app.inspection.result import InspectionResult, SectionResult
 from app.inspection.validator import Flag, Position
@@ -20,11 +27,14 @@ def section(status="checked", problem=None, start=0, end=5, **discarded):
     return SectionResult(start=start, end=end, status=status, problem=problem, discarded=discarded)
 
 
-def analysis(*sections, flags=(), problem=None):
+NOTHING_REQUIRED = DisclosureResult(document_type="OTHER")
+
+
+def analysis(*sections, flags=(), problem=None, disclosures=NOTHING_REQUIRED):
     result = InspectionResult(
         document_id="d", flags=list(flags), sections=list(sections), problem=problem
     )
-    return Analysis(result=result, rules=[])
+    return Analysis(result=result, rules=[], disclosures=disclosures)
 
 
 @pytest.mark.parametrize(
@@ -99,6 +109,32 @@ def test_the_summary_says_how_much_was_not_checked():
         "The document was not checked. "
         "The AI service is not available right now. Try again later."
     )
+
+
+@pytest.mark.parametrize(
+    "given, text",
+    [
+        (None, "not analysed"),
+        (analysis(section()), "complete"),
+        (analysis(section(DUPLICATE=1)), "complete"),
+        (analysis(section(NOT_VERBATIM=2), section()), "complete, 1 section still needs reading"),
+        (analysis(section(TOO_SHORT=1), section(UNKNOWN_RULE=1)),
+         "complete, 2 sections still need reading"),
+        (analysis(section(NOT_VERBATIM=1), NOT_CHECKED), "incomplete, 2 sections still need reading"),
+        (analysis(NOT_CHECKED), "not checked"),
+    ],
+)
+def test_the_list_says_when_sections_still_need_reading(given, text):
+    assert analysis_text(given) == text
+
+
+def test_unchecked_disclosures_make_the_analysis_incomplete():
+    failed = DisclosureResult(document_type="NEWSLETTER", problem="AI_UNAVAILABLE")
+    given = analysis(section(), disclosures=failed)
+    assert analysis_state(given) == analysis_text(given) == "incomplete"
+    assert "The required disclosures were not checked." in summarize(given)
+    # The sections were all checked, so the summary must not say that they were not.
+    assert "sections" not in summarize(given)
 
 
 def test_sections_to_read_start_with_the_original_words():

@@ -1,10 +1,11 @@
 """What the API accepts, and what it says when a request is not valid."""
 
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
+from app.absence.disclosures import DocumentType
 from app.masking.detector import clean_known_names
 
 MAX_CHARS = 100_000  # masking this much takes about 10 seconds
@@ -59,6 +60,7 @@ class UploadRequest(Request):
     filename: Annotated[short_text(255), AfterValidator(is_txt)] = Field(repr=False)
     # Not stripped: the officer must see exactly what was uploaded.
     text: Annotated[long_text(MAX_CHARS), AfterValidator(not_blank)] = Field(repr=False)
+    document_type: DocumentType  # chosen by the officer, never guessed
     known_names: list[Annotated[short_text(100), AfterValidator(usable_name)]] = Field(
         default=[], max_length=50, repr=False
     )
@@ -80,6 +82,7 @@ class DecisionRequest(Request):
 FIELD_HELP = {
     "filename": "a file name ending in .txt, up to 255 characters",
     "text": f"text that is not blank, up to {MAX_CHARS:,} characters, with no broken characters",
+    "document_type": f"one of {', '.join(get_args(DocumentType))}",
     "known_names": "a list of up to 50 names, each up to 100 characters",
     "fresh": "true or false",
     "officer": "the officer's name, up to 100 characters",

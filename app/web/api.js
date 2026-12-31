@@ -35,7 +35,7 @@ const pathOf = (id) => `/${encodeURIComponent(id)}`;
 
 export const listDocuments = () => call("GET", "");
 export const getDocument = (id) => call("GET", pathOf(id));
-export const upload = (filename, text, names) =>
-  call("POST", "", { filename, text, known_names: names });
+export const upload = (filename, text, type, names) =>
+  call("POST", "", { filename, text, document_type: type, known_names: names });
 export const analyze = (id, fresh) => call("POST", `${pathOf(id)}/analyze`, { fresh });
 export const decide = (id, decision) => call("POST", `${pathOf(id)}/decision`, decision);

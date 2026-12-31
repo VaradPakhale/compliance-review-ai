@@ -4,23 +4,44 @@ import json
 
 import pytest
 
-from app.dev.inspect_samples import DATA, compare, mask_expected, run
+from app.absence.disclosures import load_disclosures
+from app.absence.result import DisclosureResult, FoundDisclosure, MissingDisclosure
+from app.dev.inspect_samples import DATA, compare, compare_disclosures, mask_expected, run
 from app.inspection.result import InspectionResult, SectionResult
 from app.inspection.validator import Flag, Position
 from app.llm.client import LLMError
 from app.llm.fake_backend import FakeBackend
 from app.masking.masker import mask_text
+from tests.test_absence import WordBackend
 
 JANE_TEXT = (DATA / "documents" / "investment_agreement_jane_smith.txt").read_text(encoding="utf-8")
 JANE_MASKED = "We guarantee [CLIENT_1] an 18% annual return on investment without any market risk."
 
 
-class PerfectBackend(FakeBackend):
+PRESENT = {
+    "DISC-01": [
+        "Investments held in the account can lose value, including the amount first invested.",
+        "The value of the account can go down as well as up, and you may get back less than you put in.",
+    ],
+    "DISC-02": [
+        "The annual account fee is 0.50% of the average account balance, charged in four equal "
+        "parts at the end of each quarter."
+    ],
+    "DISC-03": [
+        "This update describes recent market conditions and does not recommend buying or selling "
+        "any investment."
+    ],
+}
+
+
+class PerfectBackend(WordBackend):
     """Flag exactly the answer-key passages that are in the text it receives."""
 
     def complete(self, payload):
         self.received.append(payload)
         answers = json.loads((DATA / "expected.json").read_text(encoding="utf-8"))
+        if "answers" in payload.response_schema["properties"]:
+            return self.answer_disclosures(payload, answers)
         flags = [
             {**v, "passage": passage, "reason": "x", "severity": "LOW"}
             for answer in answers.values()
@@ -28,6 +49,14 @@ class PerfectBackend(FakeBackend):
             if (passage := v["passage"].replace("Jane Smith", "[CLIENT_1]")) in payload.text
         ]
         return json.dumps({"flags": flags})
+
+    def answer_disclosures(self, payload, answers):
+        """Quote the known sentence if it was sent. These are the four present disclosures."""
+        ids = [d.disclosure_id for d in load_disclosures() if d.disclosure_id in payload.instructions]
+        found = {i: q for i in ids for q in PRESENT.get(i, []) if q in payload.text}
+        return json.dumps({"answers": [
+            {"disclosure_id": i, "made": i in found, "quote": found.get(i, "")} for i in ids
+        ]})  # fmt: skip
 
 
 def expected_jane():
@@ -80,8 +109,28 @@ def test_run_with_perfect_answers(capsys):
     assert "TOTAL for 6 of 6 documents" in output
     assert "FOUND           7" in output
     assert "MISSED          0" in output and "EXTRA           0" in output
+    assert "MISSING OK      12" in output and "PRESENT OK      4" in output
+    assert "MISSING WRONG   0" in output and "PRESENT WRONG   0" in output
     assert waits == [7] * (len(backend.received) - 1)  # a pause between calls only
     assert JANE_MASKED in output and "Jane Smith" not in output
+
+
+@pytest.mark.parametrize(
+    "expected, outcomes",
+    [(["DISC-01"], ["MISSING OK", "PRESENT OK"]), (["DISC-02"], ["MISSING WRONG", "PRESENT WRONG"])],
+)
+def test_compare_disclosures(expected, outcomes):
+    required = load_disclosures()[:2]
+    missing = MissingDisclosure(
+        disclosure_id="DISC-01", severity="HIGH", closest_text="x", start=0, end=1, distance=0.5
+    )
+    found = FoundDisclosure(disclosure_id="DISC-02", passage="x", start=0, end=1)
+    result = DisclosureResult(
+        document_type="BROCHURE", required=required, missing=[missing], found=[found]
+    )
+    assert [row[0] for row in compare_disclosures(expected, result)] == outcomes
+    failed = DisclosureResult(document_type="BROCHURE", required=required, problem="AI_ERROR")
+    assert [row[0] for row in compare_disclosures(expected, failed)] == ["UNCHECKED"] * 2
 
 
 def test_every_run_makes_real_calls(capsys):

@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from app.llm.client import DocumentAlreadyMasked, LeakBlocked, MaskedLLMClient
+from app.llm import client as client_module
+from app.llm.client import DocumentAlreadyMasked, LeakBlocked, LLMError, MaskedLLMClient
 from app.llm.fake_backend import FakeBackend
 from app.masking.masker import restore_text, unmask_text
 from app.masking.store import MappingStore
@@ -45,9 +46,35 @@ def test_complete_masks_saves_and_returns_the_masked_reply(gateway, backend, sto
     assert unmask_text(reply, store.load("d").mapping) == "Nadia Voss looks fine."
 
 
-def test_embed_masks_the_text(gateway, backend):
-    assert gateway.embed("d", "Nadia Voss signed.") == [0.1, 0.2, 0.3]
-    assert sent(backend) == "[CLIENT_1] signed."
+def test_embed_masks_the_passages_but_not_our_own_texts(gateway, backend):
+    vectors = gateway.embed("d", ["Nadia Voss signed.", "Ms. Voss left."], ["Ask Omar Haddad."], "t: ")
+    assert vectors == [[0.1, 0.2, 0.3]] * 3
+    [payload] = backend.received
+    assert payload.texts == ("[CLIENT_1] signed.", "Ms. [CLIENT_1] left.", "Ask Omar Haddad.")
+    assert payload.task == "t: "
+
+
+def test_many_texts_are_embedded_in_order_in_few_requests(gateway, backend, monkeypatch):
+    monkeypatch.setattr(client_module, "MAX_EMBED_TEXTS", 2)
+    monkeypatch.setattr(
+        backend, "embed", lambda p: backend.received.append(p) or [[float(len(t))] for t in p.texts]
+    )
+    assert gateway.embed("d", ["a.", "bb.", "ccc."], ["dddd."]) == [[2.0], [3.0], [4.0], [5.0]]
+    assert [len(p.texts) for p in backend.received] == [2, 2]
+
+
+@pytest.mark.parametrize("answer", [[], [[0.1]], [[0.1]] * 3, [[0.1], []]])
+def test_a_wrong_number_of_embeddings_is_an_error(gateway, backend, monkeypatch, answer):
+    monkeypatch.setattr(backend, "embed", lambda payload: answer)
+    with pytest.raises(LLMError, match="does not match"):
+        gateway.embed("d", ["One.", "Two."])
+
+
+def test_passages_are_sent_exactly_as_they_are_in_the_masked_text(gateway, backend):
+    masked = gateway.mask_document("d", "Nadia Voss signed.\n\nOmar Haddad left.\n\nBye.")
+    first, second, _ = masked.split("\n\n")
+    gateway.complete("d", "", [first, second])
+    assert sent(backend) == f"{first}\n\n{second}"
 
 
 def test_known_names_work_on_first_masking_only(gateway, backend):
@@ -94,8 +121,9 @@ def test_every_masked_paragraph_is_sent_unchanged(gateway, backend, path):
     paragraphs = masked.split("\n\n")
     for paragraph in paragraphs:
         gateway.complete("d", "Check this.", paragraph)
-        gateway.embed("d", paragraph)
-    assert [p.text for p in backend.received] == [p for p in paragraphs for _ in range(2)]
+    gateway.embed("d", paragraphs)
+    *completions, embedding = backend.received
+    assert [p.text for p in completions] == paragraphs == list(embedding.texts)
 
 
 def test_raw_sections_keep_the_same_tokens(gateway, backend, store):
@@ -170,10 +198,22 @@ def test_guard_checks_the_text_even_if_the_masker_fails(gateway, backend, monkey
     gateway.mask_document("d", "Nadia Voss signed.")
     # Pretend a bug makes the masker return the raw section.
     monkeypatch.setattr(gateway, "_mask", lambda *a: ("Voss left.", gateway._load("d")))
-    for call in (lambda: gateway.complete("d", "", "x"), lambda: gateway.embed("d", "x")):
-        with pytest.raises(LeakBlocked, match="^Call blocked: PERSON in text$"):
+    for call in (lambda: gateway.complete("d", "", "x"), lambda: gateway.embed("d", ["x"])):
+        with pytest.raises(LeakBlocked, match="^Call blocked: PERSON in texts?$"):
             call()
     assert backend.received == []
+
+
+@pytest.mark.parametrize(
+    "our_texts, task, place", [(["Ask Voss."], "", "texts"), (["Hello."], "Voss: ", "task")]
+)
+def test_guard_checks_everything_in_an_embedding_request(
+    gateway, backend, monkeypatch, our_texts, task, place
+):
+    monkeypatch.setattr(client_module, "MAX_EMBED_TEXTS", 1)  # the leak is in the last request
+    with pytest.raises(LeakBlocked, match=f"^Call blocked: PERSON in {place}$"):
+        gateway.embed("d", ["Nadia Voss signed."], our_texts, task)
+    assert backend.received == []  # not even the first, clean request
 
 
 def test_guard_allows_ordinary_words(gateway, backend):

@@ -32,6 +32,7 @@
                 <th scope="col">Status</th>
                 <th scope="col">Analysis</th>
                 <th scope="col">Flags</th>
+                <th scope="col">Missing disclosures</th>
                 <th scope="col">Uploaded</th>
               </tr>
             </thead>
@@ -46,6 +47,17 @@
               <label for="file">Choose a .txt file, or drop one here</label>
               <input id="file" type="file" accept=".txt">
             </div>
+            <label for="type">Document type</label>
+            <select id="type" autocomplete="off" aria-describedby="type-help">
+              <option value="">Choose a type</option>
+              <option value="INVESTMENT_AGREEMENT">Investment agreement</option>
+              <option value="ACCOUNT_AGREEMENT">Account agreement</option>
+              <option value="NEWSLETTER">Newsletter</option>
+              <option value="BROCHURE">Brochure</option>
+              <option value="OTHER">Other (no disclosures are checked)</option>
+            </select>
+            <p id="type-help" class="help">This decides which disclosures the document must make.
+              It cannot be changed later.</p>
             <label for="names">Client names (optional), one per line</label>
             <textarea id="names" rows="4" spellcheck="false" autocomplete="off"
               aria-describedby="names-help"></textarea>
@@ -78,7 +90,7 @@
             <p id="summary" tabindex="-1"></p>
             <div class="buttons">
               <button id="analyze" class="primary" type="button">Analyse document</button>
-              <button id="retry" class="primary" type="button">Retry unchecked sections</button>
+              <button id="retry" class="primary" type="button">Retry unchecked parts</button>
               <button id="redo" type="button">Redo full analysis</button>
             </div>
             <p id="analyze-progress" role="status"></p>
@@ -95,6 +107,27 @@
           <section id="flags" aria-labelledby="flags-title" hidden>
             <h2 id="flags-title">Possible violations</h2>
             <ol id="cards" class="cards"></ol>
+          </section>
+
+          <section id="disclosures" aria-labelledby="disclosures-title" hidden>
+            <h2 id="disclosures-title">Required disclosures</h2>
+            <div id="disclosures-unchecked" class="warning" hidden>
+              <p id="disclosures-message"></p>
+              <ul id="disclosures-to-check"></ul>
+            </div>
+            <p id="disclosures-none" class="help" hidden></p>
+            <div id="missing" hidden>
+              <p class="help">Each yellow card is a disclosure to check. The distance says how close
+                the nearest text is: 0 means the same meaning, and a higher number means less alike.
+                It proves nothing, because a sentence that says the opposite can also be close.</p>
+              <ul id="missing-cards" class="cards"></ul>
+            </div>
+            <div id="found" class="panel found" hidden>
+              <h3>Found by the AI</h3>
+              <p class="help">These words are in the document. Please check that they really make
+                the disclosure.</p>
+              <ul id="found-list"></ul>
+            </div>
           </section>
 
           <section class="panel" aria-labelledby="decision-title">

@@ -5,7 +5,7 @@ A reply that is an exception is raised instead, to imitate a failed call.
 
 from collections.abc import Iterable
 
-from app.llm.client import Payload
+from app.llm.client import EmbedPayload, Payload
 
 
 class FakeBackend:
@@ -14,11 +14,13 @@ class FakeBackend:
         replies: Iterable[str | Exception] = (),
         embedding: Iterable[float] = (0.1, 0.2, 0.3),
         model_id: str = "fake-model",
+        embed_model_id: str = "fake-embed-model",
     ):
         self._replies = list(replies)
         self._embedding = list(embedding)
         self.model_id = model_id
-        self.received: list[Payload] = []
+        self.embed_model_id = embed_model_id
+        self.received: list[Payload | EmbedPayload] = []
 
     def complete(self, payload: Payload) -> str:
         self.received.append(payload)
@@ -27,6 +29,6 @@ class FakeBackend:
             raise reply
         return reply
 
-    def embed(self, payload: Payload) -> list[float]:
+    def embed(self, payload: EmbedPayload) -> list[list[float]]:
         self.received.append(payload)
-        return list(self._embedding)
+        return [list(self._embedding) for _ in payload.texts]

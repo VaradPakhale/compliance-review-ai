@@ -2,7 +2,7 @@
 
     python -m app.dev.inspect_samples
 
-This uses your API key and quota: about 10 calls, or more if some are retried. There is
+This uses your API key and quota: about 20 calls, or more if some are retried. There is
 no cache, so every call is real. It prints masked text only, but it does print the sample
 file names.
 """
@@ -15,14 +15,18 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
 
+from app.absence.disclosures import load_disclosures
+from app.absence.engine import AbsenceEngine
+from app.absence.result import MESSAGES, DisclosureResult
 from app.inspection.agent import InspectionAgent
 from app.inspection.result import RATE_LIMITED, InspectionResult
 from app.inspection.rules import AllRules, load_rules
 from app.inspection.validator import Flag, cover_whole, shift
-from app.llm.client import Backend, LLMError, MaskedLLMClient, Payload
+from app.llm.client import Backend, EmbedPayload, LLMError, MaskedLLMClient, Payload
 from app.llm.gemini_backend import GeminiBackend
 from app.llm.retry import RetryingBackend
 from app.masking.masker import MaskResult
@@ -41,13 +45,20 @@ class PacedBackend:
         self._sleep = sleep
         self._called = False
         self.model_id = backend.model_id
+        self.embed_model_id = backend.embed_model_id
 
     def complete(self, payload: Payload) -> str:
+        return self._run(lambda: self._backend.complete(payload))
+
+    def embed(self, payload: EmbedPayload) -> list[list[float]]:
+        return self._run(lambda: self._backend.embed(payload))
+
+    def _run(self, call: Callable[[], Any]) -> Any:
         if self._called:
             self._sleep(self._pause)
         self._called = True
         try:
-            return self._backend.complete(payload)
+            return call()
         except LLMError as error:
             print(f"  {error}")  # safe: these messages never contain document text
             raise
@@ -109,6 +120,24 @@ def compare(expected: list[Expected], result: InspectionResult) -> list[tuple[st
     return rows
 
 
+def compare_disclosures(
+    expected: list[str], result: DisclosureResult
+) -> list[tuple[str, str, str]]:
+    """Return (outcome, disclosure_id, masked text) rows for every required disclosure."""
+    if not result.checked:
+        return [("UNCHECKED", d.disclosure_id, d.title) for d in result.required]
+    rows = []
+    for m in result.missing:
+        outcome = "MISSING OK" if m.disclosure_id in expected else "MISSING WRONG"
+        unproven = "quote failed, " if m.quote_failed else ""
+        note = f"({unproven}distance {m.distance:.2f}) closest: {m.closest_text}"
+        rows.append((outcome, m.disclosure_id, note))
+    for f in result.found:
+        outcome = "PRESENT WRONG" if f.disclosure_id in expected else "PRESENT OK"
+        rows.append((outcome, f.disclosure_id, f.passage))
+    return sorted(rows, key=lambda row: row[1])
+
+
 def run(backend: Backend, pause: float = PAUSE_SECONDS, sleep: Callable = time.sleep) -> bool:
     """Print the comparison. Return False if a 429 stopped the run early."""
     answers = json.loads((DATA / "expected.json").read_text(encoding="utf-8"))
@@ -121,15 +150,19 @@ def run(backend: Backend, pause: float = PAUSE_SECONDS, sleep: Callable = time.s
         paced = PacedBackend(backend, pause, sleep)
         client = MaskedLLMClient(RetryingBackend(paced, sleep), store)
         agent = InspectionAgent(client, store, AllRules(load_rules()))
+        absence = AbsenceEngine(client, store, load_disclosures())
         for path in paths:
             print(f"\n{path.name}")
             text = path.read_text(encoding="utf-8")
             result = agent.inspect(path.name, text)
-            if any(section.problem == RATE_LIMITED for section in result.sections):
+            limited = any(section.problem == RATE_LIMITED for section in result.sections)
+            answer = answers[path.name]
+            disclosures = absence.check(path.name, answer["document_type"], limited=limited)
+            if limited or disclosures.problem == RATE_LIMITED:
                 print("  Stopped by a rate limit (429). This document is not counted.")
                 break
             finished += 1
-            expected = mask_expected(answers[path.name]["violations"], text, store.load(path.name))
+            expected = mask_expected(answer["violations"], text, store.load(path.name))
             for outcome, rule_id, passage in compare(expected, result):
                 totals[outcome] += 1
                 print(f"  {outcome:<11} {rule_id:<10} {passage}")
@@ -143,9 +176,20 @@ def run(backend: Backend, pause: float = PAUSE_SECONDS, sleep: Callable = time.s
                     print(f"  DISCARDED   {count} x {code}")
             if not expected and not result.flags and result.complete:
                 print("  No flags, as expected.")
+            for outcome, disclosure_id, note in compare_disclosures(
+                answer["missing_disclosures"], disclosures
+            ):
+                totals[outcome] += 1
+                print(f"  {outcome:<13} {disclosure_id} {note}")
+            if disclosures.problem:
+                print(f"  Disclosures were not checked. {MESSAGES[disclosures.problem]}")
 
     print(f"\nTOTAL for {finished} of {len(paths)} documents")
     for name in ("FOUND", "MISSED", "EXTRA", "DISCARDED", "NOT CHECKED", "FAILED SECTIONS"):
+        print(f"  {name:<15} {totals[name]}")
+    # WRONG means the answer key says the opposite.
+    print("REQUIRED DISCLOSURES")
+    for name in ("MISSING OK", "PRESENT OK", "MISSING WRONG", "PRESENT WRONG", "UNCHECKED"):
         print(f"  {name:<15} {totals[name]}")
     return finished == len(paths)
 

@@ -6,8 +6,8 @@ import uvicorn
 from dotenv import load_dotenv
 
 from app.api.app import create_app
-from app.llm.client import AINotSetUp, Backend, Payload
-from app.llm.gemini_backend import GeminiBackend
+from app.llm.client import AINotSetUp, Backend, EmbedPayload, Payload
+from app.llm.gemini_backend import GeminiBackend, embed_model_name
 from app.llm.retry import RetryingBackend
 
 
@@ -15,13 +15,14 @@ class NoBackend:
     """Used if a setting is missing, so documents can still be uploaded and read."""
 
     def __init__(self) -> None:
-        # The real model name if there is one, so saved AI answers can still be used.
+        # The real model names if there are any, so saved AI answers can still be used.
         self.model_id = os.environ.get("GEMINI_MODEL") or "not set up"
+        self.embed_model_id = embed_model_name()
 
     def complete(self, payload: Payload) -> str:
         raise AINotSetUp("The AI is not set up.")
 
-    def embed(self, payload: Payload) -> list[float]:
+    def embed(self, payload: EmbedPayload) -> list[list[float]]:
         raise AINotSetUp("The AI is not set up.")
 
 

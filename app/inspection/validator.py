@@ -123,6 +123,23 @@ def count_words(text: str) -> int:
     return len(WORD.findall(TOKEN.sub(" ", text)))
 
 
+def check_quote(
+    passage: str, section: Section, spans: list[MaskedSpan]
+) -> tuple[list[Position], str | None]:
+    """The exact-quote check. Return (every place it is used, None) or ([], reason code)."""
+    if not passage.strip():
+        return [], TOO_SHORT
+    positions = find_positions(passage, section, spans)
+    if not positions:
+        return [], NOT_VERBATIM
+    # Count in the widened text, so half a token is not mistaken for a word.
+    first = positions[0]
+    covered = section.text[first.masked_start - section.start : first.masked_end - section.start]
+    if count_words(covered) < MIN_WORDS:
+        return [], TOO_SHORT
+    return positions, None
+
+
 def validate(
     ai_flags: list[AIFlag], section: Section, rules: list[Rule], spans: list[MaskedSpan]
 ) -> tuple[list[Flag], Counter[str]]:
@@ -140,18 +157,9 @@ def validate(
         if rule is None:
             discarded[UNKNOWN_RULE] += 1
             continue
-        if not flag.passage.strip():
-            discarded[TOO_SHORT] += 1
-            continue
-        positions = find_positions(flag.passage, section, spans)
-        if not positions:
-            discarded[NOT_VERBATIM] += 1
-            continue
-        # Count in the widened text, so half a token is not mistaken for a word.
-        first = positions[0]
-        covered = section.text[first.masked_start - section.start : first.masked_end - section.start]
-        if count_words(covered) < MIN_WORDS:
-            discarded[TOO_SHORT] += 1
+        positions, refused = check_quote(flag.passage, section, spans)
+        if refused:
+            discarded[refused] += 1
             continue
         key = (rule.rule_id, tuple(positions))
         if key in seen:

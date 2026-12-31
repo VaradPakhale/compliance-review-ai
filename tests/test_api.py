@@ -33,7 +33,8 @@ class Api:
 
     def upload(self, text=JANE, filename="Jane Smith.txt", **extra):
         response = self.http.post(
-            "/api/documents", json={"filename": filename, "text": text, **extra}
+            "/api/documents",
+            json={"filename": filename, "text": text, "document_type": "OTHER", **extra},
         )
         assert response.status_code == 201, response.text
         return response.json()["document_id"]
@@ -259,8 +260,9 @@ def test_the_ai_cannot_change_the_status(tmp_path):
 
 
 def test_ai_code_cannot_reach_decisions():
-    files = [*(ROOT / "app/inspection").glob("*.py"), *(ROOT / "app/llm").glob("*.py")]
-    assert len(files) > 8
+    folders = ("inspection", "llm", "absence")
+    files = [path for name in folders for path in (ROOT / "app" / name).glob("*.py")]
+    assert len(files) > 13
     for path in files:
         source = path.read_text(encoding="utf-8")
         for node in ast.walk(ast.parse(source)):
@@ -289,7 +291,7 @@ def test_only_the_decision_endpoint_saves_decisions():
 
 # --- Invalid requests ---
 
-GOOD = {"filename": "a.txt", "text": "Hello."}
+GOOD = {"filename": "a.txt", "text": "Hello.", "document_type": "OTHER"}
 
 
 @pytest.mark.parametrize(
@@ -307,6 +309,9 @@ GOOD = {"filename": "a.txt", "text": "Hello."}
         ({"known_names": "Nadia Voss"}, "known_names"),
         ({"known_names": ["Nadia Voss", "..."]}, "known_names"),
         ({"known_names": ["Nadia Voss"] * 51}, "known_names"),
+        ({"document_type": "Nadia Voss"}, "document_type"),
+        ({"document_type": None}, "document_type"),
+        ({"document_type": "newsletter"}, "document_type"),
         ({"Nadia Voss": 1}, "not allowed"),
     ],
 )

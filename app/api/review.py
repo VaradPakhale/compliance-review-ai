@@ -3,6 +3,8 @@
 from itertools import pairwise
 from typing import Any
 
+from app.absence.result import MESSAGES as DISCLOSURE_MESSAGES
+from app.absence.result import DisclosureResult
 from app.api.store import Analysis, Record
 from app.inspection.result import MESSAGES, SectionResult
 from app.inspection.validator import DUPLICATE, Flag, make_position
@@ -15,6 +17,9 @@ COMPLETE = "complete"
 
 START_CHARS = 60
 
+NOT_FOUND = "This disclosure was not found in the document."
+NOT_PROVEN = "The AI could not prove this disclosure is present. Please check yourself."
+
 
 def plural(number: int, noun: str) -> str:
     return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
@@ -23,7 +28,7 @@ def plural(number: int, noun: str) -> str:
 def analysis_state(analysis: Analysis | None) -> str:
     if analysis is None:
         return NOT_ANALYSED
-    if analysis.result.complete:
+    if analysis.complete:
         return COMPLETE
     # Also true if there are no sections, because the whole document failed.
     if all(s.status == "not checked" for s in analysis.result.sections):
@@ -48,7 +53,7 @@ def approval(record: Record) -> dict[str, Any]:
         possible = True
         if state == INCOMPLETE:
             message = (
-                "Some sections were not fully checked. To approve, confirm that you accept "
+                "Some parts were not fully checked. To approve, confirm that you accept "
                 "an incomplete analysis."
             )
     return {
@@ -63,6 +68,19 @@ def removed_flags(section: SectionResult) -> int:
     return sum(count for code, count in section.discarded.items() if code != DUPLICATE)
 
 
+def needs_reading(section: SectionResult) -> bool:
+    return bool(section.problem or removed_flags(section))
+
+
+def analysis_text(analysis: Analysis | None) -> str:
+    """The state for the officer. "complete" alone could hide that an AI flag was removed."""
+    state = analysis_state(analysis)
+    to_read = sum(map(needs_reading, analysis.result.sections)) if analysis else 0
+    if state not in (COMPLETE, INCOMPLETE) or not to_read:
+        return state
+    return f"{state}, {plural(to_read, 'section')} still {'needs' if to_read == 1 else 'need'} reading"
+
+
 def removed_message(count: int, place: str) -> str:
     was = "was" if count == 1 else "were"
     return (
@@ -71,20 +89,38 @@ def removed_message(count: int, place: str) -> str:
     )
 
 
+def summarize_disclosures(result: DisclosureResult) -> str:
+    if not result.checked:
+        reason = DISCLOSURE_MESSAGES.get(result.problem, "")
+        return f"The required disclosures were not checked. {reason}".strip()
+    parts = []
+    failed = sum(m.quote_failed for m in result.missing)
+    if absent := len(result.missing) - failed:
+        verb = "is" if absent == 1 else "are"
+        parts.append(f"{plural(absent, 'required disclosure')} {verb} missing.")
+    if failed:
+        parts.append(f"{plural(failed, 'required disclosure')} could not be proven.")
+    if result.required and not parts:
+        parts.append("The AI found every required disclosure. Please check its quotes.")
+    return " ".join(parts)
+
+
 def summarize(analysis: Analysis | None) -> str:
-    state = analysis_state(analysis)
-    if state == NOT_ANALYSED:
+    if analysis is None:
         return "This document has not been analysed yet."
+    return f"{summarize_sections(analysis)} {summarize_disclosures(analysis.disclosures)}".strip()
+
+
+def summarize_sections(analysis: Analysis) -> str:
     result = analysis.result
     if result.problem:
         return result.notices[0]
-    if state == NOT_CHECKED:
+    if analysis_state(analysis) == NOT_CHECKED:
         reasons = dict.fromkeys(MESSAGES[s.problem] for s in result.sections)
         return " ".join(["The document was not checked.", *reasons])
 
     parts = []
-    if state == INCOMPLETE:
-        failed = sum(s.status != "checked" for s in result.sections)
+    if failed := sum(s.status != "checked" for s in result.sections):
         verb = "was" if failed == 1 else "were"
         parts.append(
             f"The analysis is incomplete: {failed} of {plural(len(result.sections), 'section')} "
@@ -144,21 +180,67 @@ def build_flags(analysis: Analysis, original: str, saved: MaskResult) -> list[di
     return flags
 
 
+def original_text(start: int, end: int, original: str, saved: MaskResult) -> str:
+    """Cut from the original document. start and end are in the masked text."""
+    place = make_position(start, end, saved.spans)
+    return original[place.original_start : place.original_end]
+
+
+def build_disclosures(
+    result: DisclosureResult, original: str, saved: MaskResult
+) -> dict[str, Any]:
+    required = {d.disclosure_id: d for d in result.required}
+
+    def describe(disclosure_id: str) -> dict[str, Any]:
+        d = required[disclosure_id]
+        return {"disclosure_id": d.disclosure_id, "title": d.title, "description": d.description}
+
+    if not result.checked:
+        message = summarize_disclosures(result)
+    elif not result.required:
+        message = "This type of document needs no disclosures."
+    else:
+        message = None
+    return {
+        "checked": result.checked,
+        "message": message,
+        "missing": [
+            {
+                **describe(m.disclosure_id),
+                "example": required[m.disclosure_id].examples[0],
+                "severity": m.severity,
+                "message": NOT_PROVEN if m.quote_failed else NOT_FOUND,
+                "closest_text": original_text(m.start, m.end, original, saved),
+                "distance": m.distance,
+            }
+            for m in result.missing
+        ],
+        "found": [
+            {
+                **describe(f.disclosure_id),
+                "quote": original_text(f.start, f.end, original, saved),
+            }
+            for f in result.found
+        ],
+        # Named, so the officer knows what to look for.
+        "not_checked": [] if result.checked else [describe(i) for i in required],
+    }
+
+
 def sections_to_read(
     analysis: Analysis, original: str, saved: MaskResult
 ) -> list[dict[str, Any]]:
     """List the sections the officer must read, why, and how to find them."""
     found = []
     for number, section in enumerate(analysis.result.sections, start=1):
+        if not needs_reading(section):
+            continue
         messages = []
         if section.problem:
             messages.append(f"This section was {section.status}. {MESSAGES[section.problem]}")
         if removed := removed_flags(section):
             messages.append(removed_message(removed, "this section"))
-        if not messages:
-            continue
-        place = make_position(section.start, section.end, saved.spans)
-        words = " ".join(original[place.original_start : place.original_end].split())
+        words = " ".join(original_text(section.start, section.end, original, saved).split())
         found.append(
             {
                 "section": number,
@@ -176,11 +258,18 @@ def build_list_item(record: Record) -> dict[str, Any]:
     return {
         "document_id": record.document_id,
         "filename": record.filename,
+        "document_type": record.document_type,
         "uploaded_at": record.uploaded_at,
         "status": record.status,
         "analysis": state,
+        "analysis_text": analysis_text(record.analysis),
         # Not 0 if nothing was checked, because 0 looks like a clean document.
         "number_of_flags": len(record.analysis.result.flags) if checked else None,
+        "number_of_missing_disclosures": (
+            len(record.analysis.disclosures.missing)
+            if record.analysis and record.analysis.disclosures.checked
+            else None
+        ),
         "summary": summarize(record.analysis),
         "approval": approval(record),
     }
@@ -204,5 +293,8 @@ def build_review(record: Record, saved: MaskResult) -> dict[str, Any]:
         "decision": decision,
         "sections_to_read": sections_to_read(analysis, original, saved) if analysis else [],
         "flags": build_flags(analysis, original, saved) if analysis else [],
+        "disclosures": (
+            build_disclosures(analysis.disclosures, original, saved) if analysis else None
+        ),
         "segments": build_segments(original, analysis.result.flags if analysis else []),
     }

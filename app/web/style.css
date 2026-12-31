@@ -64,7 +64,7 @@ h1:focus, h2:focus { outline: none; }
 .warning li p { margin: 0; }
 
 label { display: block; margin: 12px 0 4px; font-weight: 600; }
-input[type="text"], textarea {
+input[type="text"], textarea, select {
   width: 100%;
   padding: 8px;
   border: 1px solid #6d7a89;
@@ -171,6 +171,15 @@ mark.selected { background: #f0958d; border-bottom-color: #5c0f0b; }
 .severity.low { background: #e8edf2; color: #34414f; }
 .label { display: block; margin: 8px 0 2px; color: var(--quiet); font-size: 14px; font-weight: 600; }
 blockquote { margin: 0; padding: 6px 12px; border-left: 3px solid var(--red); background: #faf4f3; white-space: pre-wrap; }
+
+/* A missing disclosure has no place in the text, so its card cannot be clicked. */
+.card.missing { background: #fff3c4; border-color: #b58900; cursor: auto; }
+.card.missing .label, .card.missing .help { color: #3f3000; }
+.card.missing blockquote { border-left-color: #b58900; background: #fffbea; }
+.found { margin-top: 12px; overflow-wrap: anywhere; }
+.found ul { margin: 0; padding-left: 20px; }
+.found li + li { margin-top: 10px; }
+.found blockquote { border-left-color: var(--blue); background: #eaf1f9; }
 
 .tick { display: flex; gap: 8px; align-items: center; }
 .tick label { margin: 0; }

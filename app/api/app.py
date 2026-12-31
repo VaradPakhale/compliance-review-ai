@@ -10,6 +10,8 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.absence.disclosures import load_disclosures
+from app.absence.engine import AbsenceEngine
 from app.api.models import (
     MAX_BODY_BYTES,
     AnalyzeRequest,
@@ -21,6 +23,7 @@ from app.api.review import COMPLETE, analysis_state, approval, build_list_item, 
 from app.api.store import Analysis, Record, ReviewStore
 from app.inspection.agent import InspectionAgent, log_internal_error
 from app.inspection.cache import InspectionCache
+from app.inspection.result import RATE_LIMITED
 from app.inspection.rules import AllRules, load_rules
 from app.llm.client import Backend, MaskedLLMClient
 from app.masking.masker import restore_text
@@ -50,9 +53,9 @@ def create_app(backend: Backend, folder: Path = VAR) -> FastAPI:
     masking = MappingStore(folder / "masking.db")
     reviews = ReviewStore(folder / "review.db")
     client = MaskedLLMClient(backend, masking)
-    agent = InspectionAgent(
-        client, masking, AllRules(rules), InspectionCache(folder / "inspection_cache.db")
-    )
+    cache = InspectionCache(folder / "inspection_cache.db")
+    agent = InspectionAgent(client, masking, AllRules(rules), cache)
+    absence = AbsenceEngine(client, masking, load_disclosures(), cache)
 
     # The built-in docs page loads scripts from outside, next to client data. So it is off.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -100,7 +103,7 @@ def create_app(backend: Backend, folder: Path = VAR) -> FastAPI:
         # Random, because a file name can contain a client's name.
         document_id = str(uuid4())
         client.mask_document(document_id, body.text, body.known_names)
-        reviews.add(document_id, body.filename)
+        reviews.add(document_id, body.filename, body.document_type)
         return build_list_item(find(document_id))
 
     @app.get("/api/documents")
@@ -114,13 +117,21 @@ def create_app(backend: Backend, folder: Path = VAR) -> FastAPI:
     @app.post("/api/documents/{document_id}/analyze")
     def analyze(document_id: str, body: AnalyzeRequest | None = None) -> dict[str, Any]:
         too_late = HTTPException(409, "This document already has a decision, which is final.")
-        if find(document_id).decision:
+        record = find(document_id)
+        if record.decision:
             raise too_late
         saved = masking.load(document_id)
         original = restore_text(saved.masked_text, saved.spans)
-        result = agent.inspect(document_id, original, fresh=body.fresh if body else False)
+        fresh = body.fresh if body else False
+        result = agent.inspect(document_id, original, fresh=fresh)
+        limited = any(section.problem == RATE_LIMITED for section in result.sections)
+        disclosures = absence.check(document_id, record.document_type, fresh, limited)
         flagged = {flag.rule_id for flag in result.flags}
-        analysis = Analysis(result=result, rules=[r for r in rules if r.rule_id in flagged])
+        analysis = Analysis(
+            result=result,
+            rules=[r for r in rules if r.rule_id in flagged],
+            disclosures=disclosures,
+        )
         # An officer may have decided while the AI was working.
         if not reviews.save_analysis(document_id, analysis):
             raise too_late

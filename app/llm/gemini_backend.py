@@ -12,9 +12,11 @@ import httpx2
 from google import genai
 from google.genai import types
 
-from app.llm.client import AINotSetUp, LLMError, Payload
+from app.llm.client import AINotSetUp, EmbedPayload, LLMError, Payload
 
 DEFAULT_EMBED_MODEL = "gemini-embedding-2"
+# The smallest size Google recommends. The default, 3072, would make the cache four times larger.
+EMBED_SIZE = 768
 TIMEOUT_MS = 60_000
 
 
@@ -23,6 +25,10 @@ def required_env(name: str) -> str:
     if not value:
         raise AINotSetUp(f"{name} is not set.")
     return value
+
+
+def embed_model_name() -> str:
+    return os.environ.get("GEMINI_EMBED_MODEL") or DEFAULT_EMBED_MODEL
 
 
 def suggested_wait(error: Exception) -> float | None:
@@ -43,7 +49,7 @@ class GeminiBackend:
     def __init__(self, base_url: str | None = None):
         """base_url lets tests use a local server instead of Google."""
         self.model_id = required_env("GEMINI_MODEL")
-        self._embed_model = os.environ.get("GEMINI_EMBED_MODEL") or DEFAULT_EMBED_MODEL
+        self.embed_model_id = embed_model_name()
         # Keep the client on self. A temporary one can be closed during a call.
         self._client = genai.Client(
             api_key=required_env("GEMINI_API_KEY"),
@@ -70,17 +76,24 @@ class GeminiBackend:
             raise LLMError("Gemini returned no text.")
         return reply
 
-    def embed(self, payload: Payload) -> list[float]:
-        def call() -> list[float] | None:
-            response = self._client.models.embed_content(
-                model=self._embed_model, contents=payload.text
-            )
-            return response.embeddings[0].values if response.embeddings else None
+    def embed(self, payload: EmbedPayload) -> list[list[float]]:
+        """One request for all texts. MaskedLLMClient checks the number of results."""
+        # Each text needs its own Content object. For a plain list of strings,
+        # gemini-embedding-2 returns one single embedding of all texts together.
+        contents = [
+            types.Content(parts=[types.Part.from_text(text=payload.task + text)])
+            for text in payload.texts
+        ]
 
-        values = self._run(call)
-        if not values:
-            raise LLMError("Gemini returned no embedding.")
-        return values
+        def call() -> list[list[float]]:
+            response = self._client.models.embed_content(
+                model=self.embed_model_id,
+                contents=contents,
+                config=types.EmbedContentConfig(output_dimensionality=EMBED_SIZE),
+            )
+            return [e.values or [] for e in response.embeddings or []]
+
+        return self._run(call)
 
     @staticmethod
     def _run(call: Callable[[], Any]) -> Any:

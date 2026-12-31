@@ -1,0 +1,59 @@
+{
+  "note": "Simplified mocks for testing, not legal text. Real requirements are longer and depend on the firm, the product and the country.",
+  "disclosures": [
+    {
+      "disclosure_id": "DISC-01",
+      "title": "Risk of losing money",
+      "description": "The document must say that investments can lose value and that the client can lose money.",
+      "examples": [
+        "Investments can lose value, and you may get back less than you invested.",
+        "All investing involves risk, including the possible loss of the money you put in."
+      ],
+      "severity": "HIGH",
+      "document_types": ["INVESTMENT_AGREEMENT", "ACCOUNT_AGREEMENT", "BROCHURE"]
+    },
+    {
+      "disclosure_id": "DISC-02",
+      "title": "Fees and charges",
+      "description": "The document must say what fees the client pays, with their amount or how they are worked out. Only saying that fees may apply is not enough.",
+      "examples": [
+        "The annual fee is 1% of the account balance, charged every quarter.",
+        "Each trade costs a fixed fee, and there are no other charges."
+      ],
+      "severity": "HIGH",
+      "document_types": ["INVESTMENT_AGREEMENT", "ACCOUNT_AGREEMENT", "BROCHURE"]
+    },
+    {
+      "disclosure_id": "DISC-03",
+      "title": "Not personal advice",
+      "description": "The document must say that it is general information and not a personal recommendation to buy or sell an investment.",
+      "examples": [
+        "This material is for general information only and is not personal investment advice.",
+        "Nothing here is a recommendation to buy or sell any investment."
+      ],
+      "severity": "MEDIUM",
+      "document_types": ["NEWSLETTER", "BROCHURE"]
+    },
+    {
+      "disclosure_id": "DISC-04",
+      "title": "Not insured or bank guaranteed",
+      "description": "The document must say that investments are not insured by the FDIC or guaranteed by a bank.",
+      "examples": [
+        "Investments are not FDIC insured and are not guaranteed by any bank."
+      ],
+      "severity": "MEDIUM",
+      "document_types": ["INVESTMENT_AGREEMENT", "ACCOUNT_AGREEMENT", "BROCHURE"]
+    },
+    {
+      "disclosure_id": "DISC-09",
+      "title": "Past performance",
+      "description": "The document must say that past performance does not guarantee future results.",
+      "examples": [
+        "Past performance does not guarantee future results.",
+        "How an investment did in the past does not tell you how it will do in the future."
+      ],
+      "severity": "HIGH",
+      "document_types": ["INVESTMENT_AGREEMENT", "NEWSLETTER", "BROCHURE"]
+    }
+  ]
+}

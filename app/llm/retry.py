@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from app.llm.client import Backend, LLMError, Payload
+from app.llm.client import Backend, EmbedPayload, LLMError, Payload
 
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 MAX_ATTEMPTS = 4
@@ -34,11 +34,12 @@ class RetryingBackend:
         self._sleep = sleep
         self._clock = clock
         self.model_id = backend.model_id
+        self.embed_model_id = backend.embed_model_id
 
     def complete(self, payload: Payload) -> str:
         return self._run(lambda: self._backend.complete(payload))
 
-    def embed(self, payload: Payload) -> list[float]:
+    def embed(self, payload: EmbedPayload) -> list[list[float]]:
         return self._run(lambda: self._backend.embed(payload))
 
     def _run(self, call: Callable[[], Any]) -> Any:
