@@ -1,0 +1,33 @@
+# Disclosures marked as present
+
+- `investment_agreement_managed_portfolio.txt` **DISC-02**: The client pays 0.85% of the portfolio value per year, billed monthly, and nothing else.
+- `investment_agreement_managed_portfolio.txt` **DISC-04**: Fund shares are not covered by FDIC insurance, and no bank guarantees them.
+- `investment_agreement_managed_portfolio.txt` **DISC-09**: A fund's record in earlier years is not a promise of how it will do later.
+- `investment_agreement_income_note.txt` **DISC-01**: The note can lose value, and the investor could lose some or all of the money paid for it.
+- `investment_agreement_income_note.txt` **DISC-02**: The investor pays a one-time purchase charge of 1.5% of the amount invested.
+- `investment_agreement_growth_fund.txt` **DISC-01**: Those shares can lose value, and Mr. Quillon could get back less than he puts in.
+- `investment_agreement_bond_ladder.txt` **DISC-01**: The investor could lose part or all of the money invested, and we do not guarantee any return.
+- `investment_agreement_bond_ladder.txt` **DISC-02**: The investor pays $15 for each bond bought and $60 a year for record keeping.
+- `investment_agreement_bond_ladder.txt` **DISC-04**: The ladder is not a bank deposit: the FDIC does not insure it, and no bank guarantees it.
+- `investment_agreement_bond_ladder.txt` **DISC-09**: Results of earlier ladders do not predict the results of this one.
+- `account_agreement_joint_brokerage.txt` **DISC-02**: Each stock trade costs $3.
+- `account_agreement_joint_brokerage.txt` **DISC-04**: Securities in the account carry no FDIC insurance and no bank guarantee.
+- `account_agreement_traditional_ira.txt` **DISC-01**: Investments chosen for the account can drop in value, and Ms. Castellane may lose money.
+- `account_agreement_traditional_ira.txt` **DISC-02**: The account costs $40 a year, taken each January, plus $5 for each trade.
+- `account_agreement_options_trading.txt` **DISC-01**: An option can lose all of its value, and the customer can lose the entire amount paid for it.
+- `account_agreement_cash_management.txt` **DISC-02**: The account costs $6 a month.
+- `account_agreement_cash_management.txt` **DISC-04**: It is not a bank deposit, so it has neither FDIC insurance nor a bank's guarantee.
+- `newsletter_autumn_outlook.txt` **DISC-03**: This letter is general education written without knowledge of your circumstances, and it does not tell you to buy or sell anything.
+- `newsletter_autumn_outlook.txt` **DISC-09**: Good or bad investment results in earlier months do not promise the same in later ones.
+- `newsletter_tax_season.txt` **DISC-03**: These notes are for general education and do not suggest that you, in particular, should buy or sell any investment.
+- `newsletter_fund_review.txt` **DISC-09**: None of these past results can promise what the fund will earn in the future.
+- `brochure_college_savings.txt` **DISC-02**: The only charge is 0.35% of the balance each year, which comes to $3.50 on every $1,000.
+- `brochure_global_index_fund.txt` **DISC-01**: Its price moves with share markets, so it can lose value and you could lose money.
+- `brochure_global_index_fund.txt` **DISC-02**: The fund costs 0.18% of your balance each year, and we charge nothing to buy or sell.
+- `brochure_global_index_fund.txt` **DISC-03**: This brochure gives general facts about the fund and is not advice to you personally to buy or sell it.
+- `brochure_global_index_fund.txt` **DISC-04**: Unlike a savings account, the fund has no FDIC insurance, and no bank guarantees it.
+- `brochure_global_index_fund.txt` **DISC-09**: A good or bad year in the past does not mean that another will follow.
+- `brochure_advisory_services.txt` **DISC-02**: We charge $180 an hour, and a first plan usually takes six to eight hours.
+- `brochure_advisory_services.txt` **DISC-03**: This brochure describes our services in general terms and does not recommend that you buy or sell any investment.
+- `brochure_property_trust.txt` **DISC-01**: The value of your shares can drop, and you may lose part or all of your money.
+- `brochure_property_trust.txt` **DISC-03**: This brochure offers general facts for a wide audience and is not a personal recommendation to buy shares in the trust.

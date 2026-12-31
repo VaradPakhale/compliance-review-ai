@@ -1,0 +1,7 @@
+{
+  "name": "compliance-review-ai",
+  "private": true,
+  "scripts": {
+    "eval": ".venv/bin/python -m app.eval"
+  }
+}

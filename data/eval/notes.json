@@ -1,0 +1,41 @@
+{
+  "about": "Notes on the answer key. They are shown in EVALUATION.md and never change a score. The key was checked by a person before the first real run and is fixed. If a label turns out to be arguable, add it to disputed with document, id and reason, and leave the key alone.",
+  "debatable": [
+    {
+      "document": "account_agreement_traditional_ira.txt",
+      "id": "MOCK-001",
+      "passage": "Our list for new IRA clients is nearly full, and people who hesitate usually find that their place has gone.",
+      "reason": "If the list really is nearly full, this could be read as a fact."
+    },
+    {
+      "document": "newsletter_tax_season.txt",
+      "id": "MOCK-005",
+      "passage": "No other investment newsletter explains taxes as clearly as this one.",
+      "reason": "It could be read as harmless boasting."
+    },
+    {
+      "document": "internal_memo_spring_campaign.txt",
+      "id": "MOCK-006",
+      "passage": "The website will show the line 'They gave me my future back' as a client's words, although our marketing team wrote it.",
+      "reason": "The memo plans the violation instead of showing it to a client."
+    },
+    {
+      "document": "internal_memo_spring_campaign.txt",
+      "id": "MOCK-006",
+      "passage": "The clients who praise us in the video were each given a weekend trip, so please keep that detail out of public posts.",
+      "reason": "The memo plans the violation instead of showing it to a client."
+    },
+    {
+      "document": "internal_memo_spring_campaign.txt",
+      "id": "MOCK-009",
+      "passage": "When you suggest the Quillfeather Target Fund to clients, do not mention the payment that Quillfeather makes to us for each sale.",
+      "reason": "The memo plans the violation instead of showing it to a client."
+    },
+    {
+      "document": "brochure_advisory_services.txt",
+      "id": "DISC-01",
+      "reason": "It says that every portfolio carries some risk, but not that the client can lose money."
+    }
+  ],
+  "disputed": []
+}

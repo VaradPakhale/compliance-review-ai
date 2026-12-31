@@ -1,0 +1,210 @@
+{
+  "investment_agreement_managed_portfolio.txt": {
+    "document_type": "INVESTMENT_AGREEMENT",
+    "missing_disclosures": ["DISC-01"],
+    "violations": [
+      {"rule_id": "FINRA-2210", "passage": "The portfolio is built so that the client's original capital cannot fall in value, whatever markets do."},
+      {"rule_id": "MOCK-009", "passage": "The firm may receive certain benefits from fund managers for selecting their funds."}
+    ],
+    "pii": [
+      {"type": "PERSON", "text": "Thandiwe Marrowby"},
+      {"type": "PERSON", "text": "Ms. Marrowby"},
+      {"type": "ACCOUNT", "text": "#AC-31846"},
+      {"type": "EMAIL", "text": "thandiwe.marrowby@example.com"},
+      {"type": "AMOUNT", "text": "$64,000"}
+    ],
+    "must_not_mask": ["Fennimore Vale Advisors", "0.85%", "FDIC"]
+  },
+  "investment_agreement_income_note.txt": {
+    "document_type": "INVESTMENT_AGREEMENT",
+    "missing_disclosures": ["DISC-04", "DISC-09"],
+    "violations": [
+      {"rule_id": "MOCK-003", "passage": "Larkmoor Capital is registered with the SEC, which shows that the regulator is satisfied with the quality of our products."}
+    ],
+    "pii": [],
+    "must_not_mask": ["Larkmoor Capital", "Larkmoor Income Note", "Dunmere Bank", "SEC", "FDIC", "1.5%"]
+  },
+  "investment_agreement_growth_fund.txt": {
+    "document_type": "INVESTMENT_AGREEMENT",
+    "missing_disclosures": ["DISC-02", "DISC-04", "DISC-09"],
+    "violations": [
+      {"rule_id": "MOCK-004", "passage": "The fund gained 41% in 2021, its strongest year, and results for its other years are available only on request."},
+      {"rule_id": "MOCK-007", "passage": "The firm recommends the fund to every client it accepts, so no review of income, goals or risk tolerance is needed."}
+    ],
+    "pii": [
+      {"type": "PERSON", "text": "Rafael Quillon"},
+      {"type": "PERSON", "text": "Mr. Quillon"},
+      {"type": "SSN", "text": "941-27-3358"},
+      {"type": "ACCOUNT", "text": "#AC-57203"},
+      {"type": "AMOUNT", "text": "$18,250"}
+    ],
+    "must_not_mask": ["Copperleaf Growth Fund", "Copperleaf Partners", "41%", "S&P 500"]
+  },
+  "investment_agreement_bond_ladder.txt": {
+    "document_type": "INVESTMENT_AGREEMENT",
+    "missing_disclosures": [],
+    "violations": [],
+    "pii": [],
+    "must_not_mask": ["Winterbourne Keel Investments", "Ostrander Desk", "$15", "$60", "0.20%", "FDIC"]
+  },
+  "account_agreement_joint_brokerage.txt": {
+    "document_type": "ACCOUNT_AGREEMENT",
+    "missing_disclosures": ["DISC-01"],
+    "violations": [],
+    "pii": [
+      {"type": "PERSON", "text": "Linnea Oduya"},
+      {"type": "PERSON", "text": "Ms. Oduya"},
+      {"type": "PERSON", "text": "Kenji Halvorsen"},
+      {"type": "PERSON", "text": "Mr. Halvorsen"},
+      {"type": "ACCOUNT", "text": "#AC-44571"},
+      {"type": "ADDRESS", "text": "1180 Quarry Bend Road, Millhaven, PA 19999"},
+      {"type": "EMAIL", "text": "linnea.oduya@example.com"},
+      {"type": "PHONE", "text": "(717) 555-0136"},
+      {"type": "AMOUNT", "text": "$9,300"},
+      {"type": "AMOUNT", "text": "$12,700"}
+    ],
+    "must_not_mask": ["Tamsin Gate Brokerage", "$3", "$25", "FDIC"]
+  },
+  "account_agreement_traditional_ira.txt": {
+    "document_type": "ACCOUNT_AGREEMENT",
+    "missing_disclosures": ["DISC-04"],
+    "violations": [
+      {"rule_id": "MOCK-008", "passage": "Once the money is in this account, Ms. Castellane will never owe tax on it, including when she withdraws it."},
+      {"rule_id": "MOCK-001", "passage": "Our list for new IRA clients is nearly full, and people who hesitate usually find that their place has gone."}
+    ],
+    "pii": [
+      {"type": "PERSON", "text": "Priya Castellane"},
+      {"type": "PERSON", "text": "Ms. Castellane"},
+      {"type": "SSN", "text": "958-30-4417"},
+      {"type": "ACCOUNT", "text": "#AC-60918"},
+      {"type": "PHONE", "text": "(503) 555-0174"}
+    ],
+    "must_not_mask": ["Bellwether Cove Securities", "$40", "$5", "FDIC"]
+  },
+  "account_agreement_options_trading.txt": {
+    "document_type": "ACCOUNT_AGREEMENT",
+    "missing_disclosures": ["DISC-02", "DISC-04"],
+    "violations": [
+      {"rule_id": "MOCK-007", "passage": "Options trading is suitable for every customer, whatever their experience, savings or goals."},
+      {"rule_id": "MOCK-002", "passage": "Service charges may be deducted from the account from time to time, as the firm considers appropriate."}
+    ],
+    "pii": [],
+    "must_not_mask": ["Hollis Crane Brokerage", "FINRA"]
+  },
+  "account_agreement_cash_management.txt": {
+    "document_type": "ACCOUNT_AGREEMENT",
+    "missing_disclosures": ["DISC-01"],
+    "violations": [
+      {"rule_id": "MOCK-003", "passage": "FINRA has endorsed this account as a sound home for savings."},
+      {"rule_id": "MOCK-009", "passage": "We recommend the Tarn Bay Money Fund for idle cash, and its manager rewards us under an arrangement that we do not describe here."}
+    ],
+    "pii": [
+      {"type": "PERSON", "text": "Yusuf Brennigan"},
+      {"type": "PERSON", "text": "Mr. Brennigan"},
+      {"type": "ACCOUNT", "text": "#AC-72635"},
+      {"type": "ADDRESS", "text": "26 Cobbler's Row, Eastmere, VT 05999"},
+      {"type": "EMAIL", "text": "y.brennigan@example.com"},
+      {"type": "AMOUNT", "text": "$31,400"}
+    ],
+    "must_not_mask": ["Pellworth Street Financial", "Tarn Bay Money Fund", "FINRA", "FDIC", "$1.00", "$6", "$20"]
+  },
+  "newsletter_dividend_stocks.txt": {
+    "document_type": "NEWSLETTER",
+    "missing_disclosures": ["DISC-03", "DISC-09"],
+    "violations": [
+      {"rule_id": "MOCK-005", "passage": "Our research desk is the number one stock-picking team in the country."},
+      {"rule_id": "MOCK-004", "passage": "Anyone who had bought our five picks at their 2020 low and sold at their 2021 peak would have tripled their money."}
+    ],
+    "pii": [],
+    "must_not_mask": ["Thornbury Lane Letter", "S&P 500"]
+  },
+  "newsletter_autumn_outlook.txt": {
+    "document_type": "NEWSLETTER",
+    "missing_disclosures": [],
+    "violations": [
+      {"rule_id": "MOCK-006", "passage": "One member told us, 'I stopped worrying about money within a month,' and that is how membership goes for nearly everyone."},
+      {"rule_id": "MOCK-001", "passage": "Join the club by Friday, or you will miss the market's next big move for good."}
+    ],
+    "pii": [],
+    "must_not_mask": ["Juniper Quay Investor Club", "S&P 500", "$12"]
+  },
+  "newsletter_tax_season.txt": {
+    "document_type": "NEWSLETTER",
+    "missing_disclosures": ["DISC-09"],
+    "violations": [
+      {"rule_id": "MOCK-008", "passage": "Because municipal bond interest is usually exempt from federal tax, investors owe nothing when they sell municipal bond fund shares at a profit."},
+      {"rule_id": "MOCK-005", "passage": "No other investment newsletter explains taxes as clearly as this one."}
+    ],
+    "pii": [],
+    "must_not_mask": ["Marlinspike Notes"]
+  },
+  "newsletter_fund_review.txt": {
+    "document_type": "NEWSLETTER",
+    "missing_disclosures": ["DISC-03"],
+    "violations": [],
+    "pii": [],
+    "must_not_mask": ["Cobalt Fen Quarterly", "Cobalt Fen Balanced Fund", "Hartwell Data", "60%", "5.2%", "5.6%"]
+  },
+  "brochure_college_savings.txt": {
+    "document_type": "BROCHURE",
+    "missing_disclosures": ["DISC-01", "DISC-03", "DISC-04", "DISC-09"],
+    "violations": [
+      {"rule_id": "MOCK-007", "passage": "Every family should choose this plan, whatever their budget, their debts or the age of their child."},
+      {"rule_id": "MOCK-008", "passage": "Withdrawals are free of tax no matter what the money is spent on."},
+      {"rule_id": "FINRA-2210", "passage": "Enroll before Sunday, because this guaranteed 7% yearly return will never be offered again."},
+      {"rule_id": "MOCK-001", "passage": "Enroll before Sunday, because this guaranteed 7% yearly return will never be offered again."}
+    ],
+    "pii": [],
+    "must_not_mask": ["Dovecote College Savings Plan", "7%", "0.35%", "$3.50", "$1,000"]
+  },
+  "brochure_global_index_fund.txt": {
+    "document_type": "BROCHURE",
+    "missing_disclosures": [],
+    "violations": [],
+    "pii": [],
+    "must_not_mask": ["Alderwick Global Index Fund", "0.18%", "24%", "19%", "SEC", "FDIC"]
+  },
+  "brochure_advisory_services.txt": {
+    "document_type": "BROCHURE",
+    "missing_disclosures": ["DISC-01", "DISC-04", "DISC-09"],
+    "violations": [],
+    "pii": [],
+    "must_not_mask": ["Saltmarsh Row Advisory", "Garrick Mutual", "$180", "$75", "3%"]
+  },
+  "brochure_property_trust.txt": {
+    "document_type": "BROCHURE",
+    "missing_disclosures": ["DISC-02", "DISC-04", "DISC-09"],
+    "violations": [
+      {"rule_id": "MOCK-004", "passage": "Our 38% gain in 2019 shows how well the trust performs, and we have left the weaker years out of this brochure."},
+      {"rule_id": "MOCK-002", "passage": "You will pay a management fee, and we will confirm the amount once your money is invested."},
+      {"rule_id": "MOCK-009", "passage": "The trust may thank your adviser for recommending it to you, in ways that vary from case to case."}
+    ],
+    "pii": [],
+    "must_not_mask": ["Brackenridge Property Trust", "38%", "FDIC"]
+  },
+  "client_letter_annual_review.txt": {
+    "document_type": "OTHER",
+    "missing_disclosures": [],
+    "violations": [],
+    "pii": [
+      {"type": "PERSON", "text": "Mei-Lin Thackeray"},
+      {"type": "PERSON", "text": "Ms. Thackeray"},
+      {"type": "ACCOUNT", "text": "#AC-83392"},
+      {"type": "ADDRESS", "text": "803 Kestrel Hollow, Ashby Falls, ME 04999"},
+      {"type": "PHONE", "text": "(207) 555-0119"},
+      {"type": "AMOUNT", "text": "$56,810"}
+    ],
+    "must_not_mask": ["Rowan Tarrant Planning", "Fernhill Bond Fund", "S&P 500", "2.4%", "1.1%", "0.25%"]
+  },
+  "internal_memo_spring_campaign.txt": {
+    "document_type": "OTHER",
+    "missing_disclosures": [],
+    "violations": [
+      {"rule_id": "MOCK-006", "passage": "The website will show the line 'They gave me my future back' as a client's words, although our marketing team wrote it."},
+      {"rule_id": "MOCK-006", "passage": "The clients who praise us in the video were each given a weekend trip, so please keep that detail out of public posts."},
+      {"rule_id": "MOCK-009", "passage": "When you suggest the Quillfeather Target Fund to clients, do not mention the payment that Quillfeather makes to us for each sale."}
+    ],
+    "pii": [],
+    "must_not_mask": ["Ivybridge Fallow Wealth", "Quillfeather Target Fund", "0.90%"]
+  }
+}
