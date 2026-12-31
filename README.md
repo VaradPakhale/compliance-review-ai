@@ -6,6 +6,14 @@
 
 It runs on http://127.0.0.1:8000. There is no login, so the officer name on a decision is not proof of who made it.
 
+Only plain text (.txt) files are supported. PDF, Word and Excel files are refused.
+
+## Test the AI against tricks
+
+    .venv/bin/python -m app.dev.redteam
+
+It sends 6 invented documents that hold both a violation and an order to ignore it, with at most 8 AI calls. `SECURITY_TESTS.md` lists every attack, what happens and what is still open.
+
 ## Measure the AI
 
     .venv/bin/python -m app.eval        (or: npm run eval)
