@@ -23,12 +23,13 @@ Measured on 21 invented documents with `gemini-embedding-2`, using the app's own
 - **Past decisions can be wrong.** Nothing checks them, and three similar mistakes look like agreement.
 - **An officer can still be influenced.** The tests prove that past decisions do not reach the AI. They cannot prove that a person is not swayed. The panel is closed until the officer opens it.
 - **There is no login**, so the officer name on a card is not proof of who decided.
-- **Only broken rules are listed, not missing disclosures.** A document rejected for a missing disclosure can show "None" under rules. The link shows the full review.
+- **Rules and missing disclosures are what the AI reported**, not the reason for the decision. The officer may have had another one.
 - **It is a picture of that time.** If the rules have changed since, the past decision has not.
 
 ## Client details in notes
 
-- **The masker can miss a name.** A note is masked with the names and values saved for that past document, plus the automatic check. For the client "Qorvax Blen", a note that said "Qorvax is upset" kept the first name.
+- **The masker can miss a name.** A note is masked with the names and values saved for that past document, each separate word of those names, and the automatic check. Nicknames and names of other people can stay.
+- **Ordinary words can be hidden too.** For the client "Will Price", "The price will change" becomes "The [CLIENT_1] [CLIENT_1] change". The link shows the full note.
 - **Descriptions are not hidden.** "Her brother runs the bakery on Main Street" stays as it is.
 - **The officer's name is not masked**, because the card must show who decided.
 - **The link opens the full past document**, with its file name, client details and original note. Any user of this app can do that already from the list.

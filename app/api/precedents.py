@@ -5,6 +5,7 @@ from typing import Any
 
 from app.api.review import NOT_CHECKED, analysis_state, plural
 from app.api.store import Record
+from app.masking.detector import NAME_PARTICLES, name_words
 from app.masking.masker import MaskResult, mask_text
 from app.precedent.lookup import WEAK_BELOW, Match, Matches
 
@@ -23,15 +24,43 @@ SCALE = (
 NO_RULES = "None"
 RULES_NOT_KNOWN = "Not known, because the AI did not check that document."
 RULES_INCOMPLETE = "The AI did not check all of that document, so there may be more."
+DISCLOSURES_NOT_KNOWN = "Not known, because the disclosures of that document were not checked."
+NONE_REQUIRED = "None. That type of document needs no disclosures."
+
+
+def words_of_names(saved: MaskResult) -> list[str]:
+    """Return each word of the saved client names: "Anna", "Lee-Park", "Lee" and "Park"."""
+    names = [v.value for v in saved.values if v.type == "PERSON"] + saved.known_names
+    words = {word for name in names for word in name_words(name)}
+    words |= {part for word in words for part in word.split("-")}
+    # An initial or a word such as "de" would hide ordinary text and says nothing by itself.
+    return sorted(w for w in words if len(w) > 1 and w.lower() not in NAME_PARTICLES)
 
 
 def hide_details(note: str, saved: MaskResult) -> str:
     """Mask a note on this computer. saved is the masking of the document it was written for.
 
     It holds every client detail found there and the names entered at upload, so those are
-    hidden even if the masker would miss them in the note. Nothing is saved or sent.
+    hidden even if the masker would miss them in the note. Each word of a name is hidden
+    too, so a client called Price also hides the word "price". Nothing is saved or sent.
     """
-    return mask_text(note, earlier=saved).masked_text
+    return mask_text(note, words_of_names(saved), earlier=saved).masked_text
+
+
+def missing_disclosures(record: Record) -> tuple[list[str], str | None]:
+    """Return (what was missing, what to say if that list is empty or not known)."""
+    result = record.analysis.disclosures
+    if not result.checked:
+        return [], DISCLOSURES_NOT_KNOWN
+    titles = {d.disclosure_id: d.title for d in result.required}
+    missing = [
+        f"{m.disclosure_id}: {titles[m.disclosure_id]}"
+        + (" (could not be proven)" if m.quote_failed else "")
+        for m in result.missing
+    ]
+    if missing:
+        return missing, None
+    return [], NO_RULES if result.required else NONE_REQUIRED
 
 
 def build_card(record: Record, match: Match, saved: MaskResult) -> dict[str, Any]:
@@ -44,6 +73,7 @@ def build_card(record: Record, match: Match, saved: MaskResult) -> dict[str, Any
         rules_message = RULES_INCOMPLETE
     else:
         rules_message = None if rules else NO_RULES
+    missing, disclosures_message = missing_disclosures(record)
     return {
         "document_id": record.document_id,
         "document_type": record.document_type,
@@ -53,6 +83,8 @@ def build_card(record: Record, match: Match, saved: MaskResult) -> dict[str, Any
         "note": hide_details(record.note, saved) if record.note else None,
         "rules": rules,
         "rules_message": rules_message,
+        "missing_disclosures": missing,
+        "disclosures_message": disclosures_message,
         "similarity": match.similarity,
         "match": "Weak match" if match.weak else "Close match",
     }

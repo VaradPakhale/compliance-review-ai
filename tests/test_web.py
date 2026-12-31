@@ -138,7 +138,8 @@ def test_the_past_decision_card():
     script = FILES["app.js"]
     card = script.split("function makePastCard")[1].split("\n}")[0]
     for field in ("document_type", "decision", "officer", "decided_at", "note", "rules",
-                  "rules_message", "similarity", "match", "document_id"):  # fmt: skip
+                  "rules_message", "missing_disclosures",
+                  "disclosures_message", "similarity", "match", "document_id"):  # fmt: skip
         assert f"past.{field}" in card
     assert "filename" not in card
     assert '"_blank"' in card  # the officer's own note is not lost

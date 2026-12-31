@@ -6,6 +6,7 @@ from typing import Any
 from app.absence.result import MESSAGES as DISCLOSURE_MESSAGES
 from app.absence.result import DisclosureResult
 from app.api.store import Analysis, Record
+from app.api.text_checks import warnings_for
 from app.inspection.result import MESSAGES, SectionResult
 from app.inspection.validator import DUPLICATE, Flag, make_position
 from app.masking.masker import MaskResult, restore_text, unmask_text
@@ -289,6 +290,7 @@ def build_review(record: Record, saved: MaskResult) -> dict[str, Any]:
         }
     return {
         **build_list_item(record),
+        "text_warnings": warnings_for(original),
         "analysed_at": record.analysed_at,
         "decision": decision,
         "sections_to_read": sections_to_read(analysis, original, saved) if analysis else [],

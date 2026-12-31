@@ -143,6 +143,8 @@ def test_a_card(tmp_path):
         "note": "Illegal guarantee to [CLIENT_1]",
         "rules": ["FINRA-2210: Guaranteed returns or zero risk"],
         "rules_message": None,
+        "missing_disclosures": [],
+        "disclosures_message": "None. That type of document needs no disclosures.",
         "similarity": 1.0,
         "match": "Close match",
     }
@@ -164,6 +166,62 @@ def test_a_name_known_from_the_past_document_only():
     """known_names is enough by itself, even if the name is not in that document."""
     saved = mask_text("Hello.", ["Qorvax Blen"])
     assert hide_details("Ask qorvax blen", saved) == "Ask [CLIENT_1]"
+
+
+@pytest.mark.parametrize(
+    "note, expected",
+    [
+        ("Qorvax is upset. BLEN too. Will qorvax pay?", "[CLIENT_1] is upset. [CLIENT_1] too. Will [CLIENT_1] pay?"),
+        ("Qorvax's file, and Qor\u200bvax again", "[CLIENT_1]'s file, and [CLIENT_1] again"),
+        ("The van is, de facto, plan j.", "The van is, de facto, plan j."),
+    ],
+)
+def test_each_word_of_a_name_is_hidden_in_a_note(note, expected):
+    saved = mask_text("Hello.", ["Qorvax J. van Blen"])
+    assert hide_details(note, saved) == expected
+
+
+def test_words_of_names_with_a_dash_and_of_names_found_in_the_document():
+    saved = mask_text("Mr. Omar Haddad signed.", ["Zelka Trin-Vosk"])
+    hidden = hide_details("trin and Vosk and zelka met omar and haddad", saved)
+    assert not [w for w in ("trin", "vosk", "zelka", "omar", "haddad") if w in hidden.lower()]
+
+
+def test_two_clients_with_one_surname_are_both_hidden():
+    saved = mask_text("Hello.", ["Qorvax Blen", "Zelka Blen"])
+    hidden = hide_details("Blen, Qorvax and Zelka", saved)
+    assert not [w for w in ("Blen", "Qorvax", "Zelka") if w in hidden]
+
+
+def test_missing_disclosures_are_on_the_card(tmp_path):
+    api = make_api(tmp_path, *CHECK, NO_FLAGS, answers(DISC_03="Invented quote.", DISC_09=None))
+    api.decided(TEXT, REJECT, **NEWS)
+    [card] = api.precedents(api.upload(TEXT, **NEWS))["matches"]
+    assert card["missing_disclosures"] == ["DISC-09: Past performance"]
+    assert card["disclosures_message"] is None
+    api.decided(TEXT, REJECT, **NEWS)
+    card = api.precedents(api.upload(TEXT, **NEWS))["matches"][0]
+    assert card["missing_disclosures"] == [
+        "DISC-03: Not personal advice (could not be proven)",
+        "DISC-09: Past performance",
+    ]
+
+
+def test_disclosures_that_were_not_checked_do_not_look_complete(tmp_path):
+    api = make_api(tmp_path, NO_FLAGS, "no JSON", "no JSON")
+    api.decided(TEXT, REJECT, **NEWS)
+    [card] = api.precedents(api.upload(TEXT, **NEWS))["matches"]
+    assert card["missing_disclosures"] == []
+    assert card["disclosures_message"].startswith("Not known")
+
+
+def test_no_missing_disclosure_says_none(tmp_path):
+    text = f"{ADVICE} Past performance does not guarantee future results."
+    api = make_api(tmp_path, NO_FLAGS, answers(
+        DISC_03=ADVICE, DISC_09="Past performance does not guarantee future results."))
+    api.decided(text, APPROVE, **NEWS)
+    [card] = api.precedents(api.upload(text, **NEWS))["matches"]
+    assert (card["missing_disclosures"], card["disclosures_message"]) == ([], "None")
 
 
 def test_a_weak_best_match_is_said(tmp_path):

@@ -3,7 +3,7 @@
 Order of work in detect():
   1. Presidio finds people, emails, phones and SSNs.
   2. Our own regexes add accounts, addresses, cards, birth dates, names after a
-     title and names of family trusts.
+     title, names of family trusts and columns of client tables.
   3. Company names are removed from the people list.
   4. Every later use of a known name or number is added.
      Names the officer entered at upload are always added.
@@ -11,6 +11,8 @@ Order of work in detect():
   6. Overlaps are merged.
 
 When unsure we mask: hiding too much is safer than leaking.
+
+Everything here expects text that has been through clean() in cleaning.py.
 """
 
 import logging
@@ -20,6 +22,9 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from presidio_analyzer import AnalyzerEngine
+
+from app.masking.cleaning import clean
+from app.masking.tables import find_table_values
 
 # At DEBUG level Presidio logs words from the document, which could be PII.
 logging.getLogger("presidio-analyzer").setLevel(logging.WARNING)
@@ -119,6 +124,8 @@ ACCOUNT_PATTERNS = [
         r"\b(?i:account|acct)\b\.?(?:\s+(?i:number|no\.?|ending in))?(?:\s+is)?\s*[:#]?\s*"
         r"(#?(?:[A-Z]{1,4}-?)?\d{4,}(?:-\d+)*)\b"
     ),
+    # A long number made to look like one of our tokens: [SSN_912447086]
+    re.compile(r"\[[A-Z]+_(\d{5,})\]"),
 ]
 
 STATE = (
@@ -367,8 +374,9 @@ def merge_overlaps(spans: list[Span]) -> list[Span]:
 
 
 def clean_known_names(known_names: Iterable[str]) -> list[str]:
-    """Drop titles, extra spaces and entries without a usable name."""
-    names = [LEADING_TITLE.sub("", " ".join(name.split()), count=1) for name in known_names]
+    """Drop titles, extra spaces and entries without a usable name. Clean the rest."""
+    names = [" ".join(clean(name).text.split()) for name in known_names]
+    names = [LEADING_TITLE.sub("", name, count=1) for name in names]
     return [name for name in names if name_words(name)]
 
 
@@ -409,7 +417,8 @@ def detect(text: str, known_names: Iterable[str] = ()) -> list[Span]:
     addresses = [s for s in spans if s.type == "ADDRESS"]
     spans = [s for s in spans if s.type != "PERSON" or not inside(s, addresses)]
     spans += without_companies(find_repeats(text, spans, known_names))
-    # Added after the company filter on purpose: the officer's list always wins.
+    # Added after the company filter on purpose: a client column and the officer's list win.
+    spans += [Span(*found) for found in find_table_values(text)]
     for name in known_names:
         spans += find_name(text, name, re.IGNORECASE)
     spans = merge_overlaps(spans)

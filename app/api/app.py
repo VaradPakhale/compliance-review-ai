@@ -22,6 +22,7 @@ from app.api.models import (
 from app.api.precedents import build_precedents, failed_precedents
 from app.api.review import COMPLETE, analysis_state, approval, build_list_item, build_review
 from app.api.store import Analysis, Record, ReviewStore
+from app.api.text_checks import reason_to_refuse
 from app.inspection.agent import InspectionAgent, log_internal_error, problem_code
 from app.inspection.cache import InspectionCache
 from app.inspection.result import RATE_LIMITED
@@ -106,6 +107,8 @@ def create_app(backend: Backend, folder: Path = VAR) -> FastAPI:
 
     @app.post("/api/documents", status_code=201)
     def upload(body: UploadRequest) -> dict[str, Any]:
+        if reason := reason_to_refuse(body.filename, body.text):
+            raise HTTPException(422, reason)
         # Random, because a file name can contain a client's name.
         document_id = str(uuid4())
         client.mask_document(document_id, body.text, body.known_names)

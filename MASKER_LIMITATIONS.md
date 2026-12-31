@@ -16,6 +16,9 @@ Every limit below was confirmed by running the code on invented text, unless it 
 | Some birth dates | "born in 1961", "born in Dover, Delaware on April 12, 1961" | We need a full date, with no comma between the birth word and the date. |
 | Numbers without context | "Reference 912447086", "SSN ending in 7086", "555-0147" | They look like any other number. |
 | Types we do not look for | Passport numbers, IBANs | Not built. |
+| Some disguised or split values | "1234567O" with a letter O, an email split at a dot | See `SECURITY_TESTS.md` for the full list. |
+| Names with an emoji inside them | "Price" in "Helen (emoji) Price", "ddad" in "Omar Ha(emoji)ddad" | The name is cut into pieces that the language model does not always see. Entering client names fixes the first case, but not an emoji inside a word. |
+| Tables without clear headers | "Smith,Jane,987654321" leaves "Smith" | Only clear header words and cells with only a long number are used. |
 
 ## What is masked or labelled wrongly
 
@@ -29,12 +32,17 @@ When unsure we mask, because a leak is worse than a missing detail.
 - **Codes that look like accounts:** "ISO-27001" becomes an account.
 - **Wrong label:** a bank routing number became a phone, and part of a UK address became a client.
 - **Long numbers that pass the card checksum by chance** become cards.
+- **An ordinary word before several emoji:** "Café" followed by two emoji became a client.
+- **Any table cell with only 8 to 17 digits** becomes an account.
+- **Kinds of clients in a client table:** in "Client | Balance", the row "Retail" becomes a client, and so does "Retail" in the rest of the document.
+- **Neighbouring cells can share one token**, such as a name and a birth date. Nothing leaks, but the label is wrong.
 - **Everyone is a CLIENT**, including advisers and officials.
 - **One person can get two tokens:** "Ms. de la Cruz" is not linked to "Anna de la Cruz". Plain "Daniel Hayes" is kept separate if both "Daniel J." and "Daniel K. Hayes" appear.
 
 ## Storage and display
 
 - **The database is not encrypted.** It holds raw PII, protected only by file permissions (owner-only).
+- **The saved list of values is cleaned.** A name written with a Cyrillic letter is saved in normal letters. The saved spans keep the exact original.
 - **`unmask_text()` can change the wording.** "Mr. Hayes" comes back as "Mr. Daniel Hayes". Use the saved spans for exact text and highlights.
 
 ## AI gateway

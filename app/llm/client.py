@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, fields, replace
 from threading import Lock
 from typing import Any, Protocol
 
+from app.masking.cleaning import clean
 from app.masking.detector import clean_known_names, find_value
 from app.masking.masker import MaskResult, mask_text, restore_text
 from app.masking.store import MappingNotFound, MappingStore
@@ -87,12 +88,15 @@ def all_strings(value: Any) -> Iterator[str]:
 def check_for_leaks(payload: Payload | EmbedPayload, saved: MaskResult) -> None:
     """Raise LeakBlocked if any raw value of this document is in the payload.
 
-    It reads every field there is, so a new field can never be forgotten here.
+    It reads every field there is, so a new field can never be forgotten here. It cleans
+    the text exactly like the masker, so a hidden character cannot get a value past it.
     """
-    raw_values = {(v.type, v.value) for v in saved.values}
-    raw_values |= {("PERSON", name) for name in saved.known_names}
+    # Values saved by an older version of this app were not cleaned yet.
+    raw_values = {(v.type, clean(v.value).text) for v in saved.values}
+    raw_values |= {("PERSON", clean(name).text) for name in saved.known_names}
     for place in (f.name for f in fields(payload)):
         for string in all_strings(getattr(payload, place)):
+            string = clean(string).text
             for kind, value in raw_values:
                 if find_value(string, kind, value):
                     # Say what and where, but never the value.

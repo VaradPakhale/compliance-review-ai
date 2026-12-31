@@ -137,6 +137,14 @@ async function readText(file) {
   } catch {
     throw new Error("This file could not be read. Choose it again.");
   }
+  // The first bytes of PDF, new Office and old Office files. The API checks the text again.
+  const start = [...new Uint8Array(bytes.slice(0, 4))].map((b) => b.toString(16).padStart(2, "0"));
+  if (["25504446", "504b0304", "d0cf11e0"].includes(start.join(""))) {
+    throw new Error(
+      "This is a PDF, Word or Excel file, even if its name ends in .txt. Only plain text files " +
+        "are supported. Open it in its own program and save it as plain text.",
+    );
+  }
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     if (!text.includes("\0")) return text; // a zero byte means it is another format
@@ -210,6 +218,8 @@ function showReview(data) {
   $("document").replaceChildren(...data.segments.flatMap(makeSegment));
   $("flags").hidden = data.flags.length === 0;
   $("cards").replaceChildren(...data.flags.map(makeCard));
+  $("text-warning").hidden = data.text_warnings.length === 0;
+  $("text-warning-list").replaceChildren(...data.text_warnings.map((w) => make("li", "", w)));
   showWarning(data.sections_to_read);
   showDisclosures(data.disclosures);
   $("precedents").hidden = data.analysis === "not analysed";
@@ -392,6 +402,7 @@ function makePastCard(past) {
   const card = make("li", "card past");
   const type = TYPE_NAMES[past.document_type] ?? "not set";
   const rules = [...past.rules, past.rules_message].filter(Boolean).join("\n");
+  const missing = [...past.missing_disclosures, past.disclosures_message].filter(Boolean).join("\n");
   const details = make("dl", "result");
   details.append(
     ...makeLines([
@@ -401,6 +412,7 @@ function makePastCard(past) {
       ["Time", showTime(past.decided_at)],
       ["Note", past.note || "No note"],
       ["Rules flagged by the AI", rules],
+      ["Missing disclosures", missing],
     ]),
   );
   // A new tab, because leaving this page would clear a note that is being written.
