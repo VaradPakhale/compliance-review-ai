@@ -181,6 +181,12 @@ blockquote { margin: 0; padding: 6px 12px; border-left: 3px solid var(--red); ba
 .found li + li { margin-top: 10px; }
 .found blockquote { border-left-color: var(--blue); background: #eaf1f9; }
 
+/* A past decision is not a flag, so its card is plain and cannot be clicked. */
+.card.past { cursor: auto; }
+#precedents summary { cursor: pointer; }
+#precedents .notice { margin-top: 8px; }
+#precedents .cards { margin-bottom: 8px; }
+
 .tick { display: flex; gap: 8px; align-items: center; }
 .tick label { margin: 0; }
 .tick input { width: 20px; height: 20px; }

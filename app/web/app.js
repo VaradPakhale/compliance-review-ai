@@ -11,6 +11,7 @@ let selected = null; // the number of the selected flag
 let uploading = false;
 let deciding = false;
 const analysing = new Set(); // ids of documents the AI is working on
+let lookingUp = null; // the id of the document whose past decisions are being loaded
 
 // --- Small helpers ---
 
@@ -28,6 +29,10 @@ function setText(id, text) {
 
 /** True if the mouse was selecting text to copy, not clicking. A key press has detail 0. */
 const isSelecting = (event) => event.detail > 0 && !getSelection().isCollapsed;
+
+/** Return the nodes of a list of names and values. */
+const makeLines = (lines) =>
+  lines.flatMap(([name, value]) => [make("dt", "", name), make("dd", "", value)]);
 
 const TYPE_NAMES = {
   INVESTMENT_AGREEMENT: "investment agreement",
@@ -73,6 +78,8 @@ async function route() {
     $("review-title").textContent = "Loading document...";
     setText("review-meta", "");
     $("decision-form").reset();
+    $("precedents-details").open = false;
+    clearPrecedents();
     await loadReview(id);
     if (openId() === id) $("review-title").focus();
   } else {
@@ -205,6 +212,7 @@ function showReview(data) {
   $("cards").replaceChildren(...data.flags.map(makeCard));
   showWarning(data.sections_to_read);
   showDisclosures(data.disclosures);
+  $("precedents").hidden = data.analysis === "not analysed";
   showDecision(data.decision);
   $("review-body").hidden = false;
   if (justOpened) $("document").scrollTop = 0; // else it stays where the last document was
@@ -349,6 +357,61 @@ function makeMissingCard(flag) {
   return card;
 }
 
+// --- Similar past decisions ---
+
+function clearPrecedents() {
+  $("precedents-progress").textContent = "";
+  for (const id of ["precedents-message", "precedents-scale"]) setText(id, "");
+  $("precedents-help").hidden = true;
+  $("precedent-cards").replaceChildren();
+}
+
+/** Runs only when the officer opens the panel. The decision buttons keep working meanwhile. */
+async function loadPrecedents() {
+  const id = openId();
+  if (!$("precedents-details").open || lookingUp === id) return;
+  lookingUp = id;
+  clearPrecedents();
+  $("precedents-progress").textContent = "Looking for similar past decisions...";
+  let found;
+  try {
+    found = await api.getPrecedents(id);
+  } catch (error) {
+    found = { message: error.message, scale: null, matches: [] };
+  }
+  if (lookingUp === id) lookingUp = null;
+  if (openId() !== id) return; // the officer has opened another document meanwhile
+  $("precedents-progress").textContent = "";
+  setText("precedents-message", found.message);
+  setText("precedents-scale", found.scale);
+  $("precedent-cards").replaceChildren(...found.matches.map(makePastCard));
+  $("precedents-help").hidden = !found.matches.some((past) => past.note);
+}
+
+function makePastCard(past) {
+  const card = make("li", "card past");
+  const type = TYPE_NAMES[past.document_type] ?? "not set";
+  const rules = [...past.rules, past.rules_message].filter(Boolean).join("\n");
+  const details = make("dl", "result");
+  details.append(
+    ...makeLines([
+      ["Similarity", `${past.match} (${past.similarity.toFixed(3)})`],
+      ["Document type", capital(type)],
+      ["Officer", past.officer],
+      ["Time", showTime(past.decided_at)],
+      ["Note", past.note || "No note"],
+      ["Rules flagged by the AI", rules],
+    ]),
+  );
+  // A new tab, because leaving this page would clear a note that is being written.
+  const link = make("a", "", "Open this past document (new tab)");
+  link.href = `#${past.document_id}`;
+  link.target = "_blank";
+  link.rel = "noopener";
+  card.append(make("h3", "", capital(past.decision)), details, link);
+  return card;
+}
+
 // --- Analysis ---
 
 /** Show, hide and disable the buttons to fit the document and what is running. */
@@ -424,9 +487,7 @@ function showDecision(decision) {
     ["Note", decision.note || "No note"],
     ["Analysis at that time", decision.analysis_was_complete ? "Complete" : "Incomplete"],
   ];
-  $("decision-result").replaceChildren(
-    ...lines.flatMap(([name, value]) => [make("dt", "", name), make("dd", "", value)]),
-  );
+  $("decision-result").replaceChildren(...makeLines(lines));
 }
 
 async function decide(decision) {
@@ -501,6 +562,7 @@ $("drop-zone").addEventListener("drop", (event) => {
 $("analyze").addEventListener("click", () => analyze(false));
 $("retry").addEventListener("click", () => analyze(false));
 $("redo").addEventListener("click", () => analyze(true));
+$("precedents-details").addEventListener("toggle", loadPrecedents);
 $("decision-form").addEventListener("submit", (event) => event.preventDefault());
 $("approve").addEventListener("click", () => decide("approved"));
 $("reject").addEventListener("click", () => decide("rejected"));

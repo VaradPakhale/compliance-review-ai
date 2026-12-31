@@ -130,6 +130,22 @@
             </div>
           </section>
 
+          <section id="precedents" class="panel" aria-labelledby="precedents-title" hidden>
+            <h2 id="precedents-title">Similar past decisions</h2>
+            <details id="precedents-details">
+              <summary>Show similar past decisions</summary>
+              <p class="notice">For context only. These decisions may be wrong or may not fit this
+                document. They did not affect the AI's flags, and you do not have to follow them.</p>
+              <p id="precedents-progress" role="status"></p>
+              <p id="precedents-message" hidden></p>
+              <p id="precedents-scale" class="help" hidden></p>
+              <ol id="precedent-cards" class="cards"></ol>
+              <p id="precedents-help" class="help" hidden>Client details in a note are replaced by
+                tokens such as [CLIENT_1]. They belong to that past document, not to this one. The
+                automatic check can miss a name.</p>
+            </details>
+          </section>
+
           <section class="panel" aria-labelledby="decision-title">
             <h2 id="decision-title" tabindex="-1">Decision</h2>
             <form id="decision-form" autocomplete="off" novalidate>

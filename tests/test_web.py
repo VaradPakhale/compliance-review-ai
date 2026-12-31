@@ -121,3 +121,32 @@ def test_every_id_used_by_the_script_exists():
     ids = {attrs["id"] for _, attrs in Tags().tags if "id" in attrs}
     used = set(re.findall(r'(?:\$|setText)\(\s*"([\w-]+)"', FILES["app.js"]))
     assert len(used) > 30 and used <= ids
+
+
+def test_past_decisions_are_below_the_disclosures_and_closed():
+    tags = Tags().tags
+    order = [a["id"] for _, a in tags if a.get("id") in ("flags", "disclosures", "precedents", "decision-title")]
+    assert order == ["flags", "disclosures", "precedents", "decision-title"]
+    [details] = [attrs for _, attrs in tags if attrs.get("id") == "precedents-details"]
+    assert "open" not in details  # so nothing is looked up until the officer asks
+    text = " ".join(FILES["index.html"].split())
+    assert "For context only. These decisions may be wrong" in text
+    assert "They did not affect the AI's flags" in text
+
+
+def test_the_past_decision_card():
+    script = FILES["app.js"]
+    card = script.split("function makePastCard")[1].split("\n}")[0]
+    for field in ("document_type", "decision", "officer", "decided_at", "note", "rules",
+                  "rules_message", "similarity", "match", "document_id"):  # fmt: skip
+        assert f"past.{field}" in card
+    assert "filename" not in card
+    assert '"_blank"' in card  # the officer's own note is not lost
+    # The limit has one home. The page only shows the words that the API sends.
+    assert not [name for name in FILES if "0.97" in FILES[name]]
+
+
+def test_loading_past_decisions_does_not_touch_the_decision():
+    load = FILES["app.js"].split("async function loadPrecedents")[1].split("\n}")[0]
+    for word in ("updateControls", "deciding", "approve", "reject", "review ="):
+        assert word not in load

@@ -1,4 +1,4 @@
-// The five API calls. Every failure becomes an ApiError with a message for the officer.
+// The six API calls. Every failure becomes an ApiError with a message for the officer.
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -37,5 +37,6 @@ export const listDocuments = () => call("GET", "");
 export const getDocument = (id) => call("GET", pathOf(id));
 export const upload = (filename, text, type, names) =>
   call("POST", "", { filename, text, document_type: type, known_names: names });
+export const getPrecedents = (id) => call("GET", `${pathOf(id)}/precedents`);
 export const analyze = (id, fresh) => call("POST", `${pathOf(id)}/analyze`, { fresh });
 export const decide = (id, decision) => call("POST", `${pathOf(id)}/decision`, decision);

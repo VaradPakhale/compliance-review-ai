@@ -19,15 +19,17 @@ from app.api.models import (
     UploadRequest,
     explain,
 )
+from app.api.precedents import build_precedents, failed_precedents
 from app.api.review import COMPLETE, analysis_state, approval, build_list_item, build_review
 from app.api.store import Analysis, Record, ReviewStore
-from app.inspection.agent import InspectionAgent, log_internal_error
+from app.inspection.agent import InspectionAgent, log_internal_error, problem_code
 from app.inspection.cache import InspectionCache
 from app.inspection.result import RATE_LIMITED
 from app.inspection.rules import AllRules, load_rules
 from app.llm.client import Backend, MaskedLLMClient
 from app.masking.masker import restore_text
 from app.masking.store import MappingStore
+from app.precedent.lookup import Document, PrecedentLookup
 
 VAR = Path(__file__).resolve().parents[2] / "var"
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -55,7 +57,11 @@ def create_app(backend: Backend, folder: Path = VAR) -> FastAPI:
     client = MaskedLLMClient(backend, masking)
     cache = InspectionCache(folder / "inspection_cache.db")
     agent = InspectionAgent(client, masking, AllRules(rules), cache)
-    absence = AbsenceEngine(client, masking, load_disclosures(), cache)
+    disclosures = load_disclosures()
+    absence = AbsenceEngine(client, masking, disclosures, cache)
+    # The agent and the engine above are not given this, so past decisions cannot reach them.
+    averages = InspectionCache(folder / "precedent_cache.db")
+    lookup = PrecedentLookup(client, masking, disclosures, cache, averages)
 
     # The built-in docs page loads scripts from outside, next to client data. So it is off.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -125,17 +131,33 @@ def create_app(backend: Backend, folder: Path = VAR) -> FastAPI:
         fresh = body.fresh if body else False
         result = agent.inspect(document_id, original, fresh=fresh)
         limited = any(section.problem == RATE_LIMITED for section in result.sections)
-        disclosures = absence.check(document_id, record.document_type, fresh, limited)
+        checked = absence.check(document_id, record.document_type, fresh, limited)
         flagged = {flag.rule_id for flag in result.flags}
         analysis = Analysis(
             result=result,
             rules=[r for r in rules if r.rule_id in flagged],
-            disclosures=disclosures,
+            disclosures=checked,
         )
         # An officer may have decided while the AI was working.
         if not reviews.save_analysis(document_id, analysis):
             raise too_late
         return review(document_id)
+
+    @app.get("/api/documents/{document_id}/precedents")
+    def precedents(document_id: str) -> dict[str, Any]:
+        """Similar past decisions, only for the officer to read. This saves no review data."""
+        record = find(document_id)
+        try:
+            decided = [r for r in reviews.all() if r.decision]
+            decided.sort(key=lambda r: r.decided_at, reverse=True)  # newest decision first
+            found = lookup.find(
+                Document(record.document_id, record.document_type),
+                [Document(r.document_id, r.document_type) for r in decided],
+            )
+            return build_precedents(found, decided, masking.load)
+        except Exception as error:
+            problem_code(error)  # logs a bug in our own code, without any text
+            return failed_precedents()
 
     @app.post("/api/documents/{document_id}/decision")
     def decide(document_id: str, body: DecisionRequest) -> dict[str, Any]:
