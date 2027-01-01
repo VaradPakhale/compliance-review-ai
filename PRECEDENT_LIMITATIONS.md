@@ -1,6 +1,6 @@
 # Similar past decisions: limitations
 
-Every limit below was confirmed by running the code offline, is a direct result of how it is built, or is marked as not measured. The scores come from real embeddings that the evaluation run had saved. The panel itself has **not** been used with the real AI yet.
+Every limit below was confirmed by running the code offline, is a direct result of how it is built, or is marked as not measured. The scores come from real embeddings that the evaluation run had saved. The panel itself was used with the real AI on 2026-12-31 and 2027-01-01, with only a few documents. It worked, and every match it showed was weak.
 
 ## Scores
 
@@ -20,6 +20,7 @@ Measured on 21 invented documents with `gemini-embedding-2`, using the app's own
 
 ## What the officer sees
 
+- **We do not know if the panel is useful.** This has not been measured. In the few real uses it never showed a close match.
 - **Past decisions can be wrong.** Nothing checks them, and three similar mistakes look like agreement.
 - **An officer can still be influenced.** The tests prove that past decisions do not reach the AI. They cannot prove that a person is not swayed. The panel is closed until the officer opens it.
 - **There is no login**, so the officer name on a card is not proof of who decided.

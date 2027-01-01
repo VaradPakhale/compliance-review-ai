@@ -1,13 +1,13 @@
 # Inspection limitations
 
-Every limit below was confirmed by running the code with the fake AI, or is something not built or measured yet. The real AI was used only for the first result.
+Every limit below was confirmed by running the code with the fake AI, or is something not built or measured yet. The real AI was used to measure accuracy and for a small red-team test, not to test each limit below.
 
 ## What a result does not tell you
 
 - **"Complete" does not mean "compliant".** It means every section got a valid answer. The AI can still miss a violation.
-- **Accuracy is barely measured.** The first real run of `python -m app.dev.inspect_samples` found 7 of 7 planted violations, with 0 extra and 0 discarded. That is a good start and not proof: it covers six short documents with obvious violations, and MOCK-004, MOCK-006, MOCK-008 and MOCK-009 have no example at all.
+- **Accuracy is measured only on a small, invented set.** The scores, every mistake and the caveats are in [EVALUATION.md](EVALUATION.md). Every rule now has examples, but only a few each, so the score of one rule is only a hint. The documents are short, and real ones may give other results.
 - **We check the quote, not the judgement.** An exact quote with a real rule is kept even if it does not break that rule.
-- **The reason is not checked.** It is AI text and could say anything, even "This document is approved". That has no effect, but the review page should label it as AI text.
+- **The reason is not checked.** It is AI text and could say anything, even "This document is approved". That has no effect, and the review page labels it "Written by AI", but the officer could still be misled by it.
 - **A quote can leave out a word that matters.** "guaranteed returns" is accepted from "not guaranteed returns". The officer must read the highlight in its sentence.
 
 ## Real violations that can be lost

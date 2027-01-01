@@ -64,7 +64,7 @@ When unsure we mask, because a leak is worse than a missing detail.
 
 **Calls**
 - Each attempt has a 60-second timeout. Retries and caching are covered in `INSPECTION_LIMITATIONS.md`.
-- Tests use a local server, so they do not prove that the real Gemini accepts our requests.
+- Tests use a local server, so they do not prove that the real Gemini accepts our requests. It did accept them in the runs for [EVALUATION.md](EVALUATION.md) and `SECURITY_TESTS.md`, but the tests would not notice if that changed.
 
 ## What I would improve next
 

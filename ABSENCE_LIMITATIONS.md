@@ -1,10 +1,10 @@
 # Missing disclosure limitations
 
-Every limit below was confirmed by running the code offline with the fake AI, or is something not built or measured yet. The real AI and the real embedding model have **not** been used for this part.
+Every limit below was confirmed by running the code offline with the fake AI, or is something not built or measured yet. The real AI and the real embedding model have since been used for this part, in the evaluation. That run measured accuracy. It did not test each limit below.
 
 ## What a result does not tell you
 
-- **Accuracy is not measured.** The answer key has 12 missing and 4 present disclosures in six short documents. `python -m app.dev.inspect_samples` compares against it, but it has not been run with the real AI.
+- **Accuracy is measured only on a small, invented set.** The scores and their caveats are in [EVALUATION.md](EVALUATION.md). The documents are short, so they say little about finding the right passage in a long one. Real documents may give other results.
 - **The disclosures are simplified mocks.** Five invented requirements are not legal advice, and "found" does not mean "compliant".
 - **We check the quote, not the judgement.** If the AI wrongly says that "Past performance guarantees future results" makes DISC-09, the quote is real and it is shown as found. This is why the page lists every found disclosure with its whole sentence. The officer must read it.
 - **The distance decides nothing.** It only chooses what the AI reads and is shown to the officer. We have no tested limit for "close", and scores from different embedding models cannot be compared.
