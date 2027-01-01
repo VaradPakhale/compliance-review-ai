@@ -70,7 +70,7 @@ Precision: how much of what was flagged was right. Recall: how much of what was 
 
 ## Run it
 
-You need Linux or WSL, Git and Python 3.12. npm is only needed for `npm run eval`.
+You need Git and Python 3.12. npm is only needed for `npm run eval`. This was tested only on Ubuntu 26.04 in WSL. Linux and macOS should work the same way, and Windows should work with the changes below, but macOS and Windows were not tested.
 
 **1. Install.** This includes the spaCy language model `en_core_web_lg`. The environment takes about 760 MB.
 
@@ -80,6 +80,12 @@ cd compliance-review-ai
 python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
+
+**On Windows:**
+- Create the environment with `py -3.12 -m venv .venv` and activate it with `.venv\Scripts\activate`. Then use `pip` and `python` instead of `.venv/bin/pip` and `.venv/bin/python`.
+- Use `python -m app.eval` if `npm run eval` fails. The npm command uses the Linux path `.venv/bin/python`.
+- If Smart App Control blocks a spaCy file, use WSL. Do not turn Smart App Control off.
+- The app's owner-only file permissions do not work on Windows, so the tests that check them should fail.
 
 **2. Add your settings.** Create a file named `.env` in the project folder. Git ignores it.
 
