@@ -6,7 +6,7 @@ This app helps compliance officers at financial firms check client documents bef
 
 ## Demo
 
-Video: VIDEO_LINK_HERE
+Video: https://youtu.be/tYQ0Nd5CJ5w
 
 ![Review page with a highlighted sentence that guarantees an 18% return, beside a card for rule FINRA-2210](images/review.png)
 
